@@ -101,6 +101,80 @@ def voz_elevenlabs(texto: str, destino: Path) -> bool:
         return False
 
 
+VOZ_NATURAL = "es-ES-XimenaNeural"     # voces neuronales de Edge: suenan a persona; sin cupo ni clave
+
+
+def _frases_habladas(texto: str) -> list[str]:
+    """Trozos como se respiran al hablar: por frases, y las largas por la coma más cercana a la mitad."""
+    trozos = []
+    for f in re.split(r"(?<=[.!?…])\s+", texto.strip()):
+        f = f.strip()
+        while len(f) > 140 and "," in f[40:-20]:
+            mitad = len(f) // 2
+            comas = [i for i, ch in enumerate(f) if ch == "," and 30 < i < len(f) - 15]
+            i = min(comas, key=lambda x: abs(x - mitad))
+            trozos.append(f[:i + 1].strip())
+            f = f[i + 1:].strip()
+        if f:
+            trozos.append(f)
+    return trozos
+
+
+def voz_natural(texto: str, destino: Path, voz: str = "", ritmo: int = 4, tono: int = 0) -> bool:
+    """Voz neuronal (Edge) con entonación de persona: cada frase con su propio ritmo y tono (las preguntas y
+    exclamaciones algo más vivas, la última frase más tranquila), y pausas de respiración distintas entre frases.
+    El texto sale a los servidores de Microsoft: solo para guiones que se van a publicar."""
+    import asyncio
+    import random as _r
+    try:
+        import edge_tts
+    except ImportError:
+        return False
+    voz = voz or VOZ_NATURAL
+    trozos = _frases_habladas(texto)
+    if not trozos:
+        return False
+    tmp = destino.parent / f".{destino.stem}-trozos"
+    tmp.mkdir(parents=True, exist_ok=True)
+
+    async def decir(i: int, frase: str) -> Path:
+        viva = frase.endswith(("?", "!")) or frase.startswith(("¿", "¡"))
+        final = i == len(trozos) - 1 and len(trozos) > 1
+        r = ritmo + _r.randint(-4, 5) + (4 if viva else 0) - (6 if final else 0)
+        t = tono + _r.randint(-3, 3) + (5 if viva else 0) - (3 if final else 0)
+        salida = tmp / f"{i:02d}.mp3"
+        await edge_tts.Communicate(frase, voz, rate=f"{r:+d}%", pitch=f"{t:+d}Hz").save(str(salida))
+        return salida
+
+    async def todas() -> list[Path]:
+        return [await decir(i, f) for i, f in enumerate(trozos)]
+
+    try:
+        mp3s = asyncio.run(todas())
+        lista = tmp / "lista.txt"
+        lineas = []
+        for i, m in enumerate(mp3s):
+            wav = tmp / f"{i:02d}.wav"
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(m), "-ar", "44100", "-ac", "1", str(wav)],
+                           check=True)
+            lineas.append(f"file '{wav.name}'")
+            if i < len(mp3s) - 1:                       # respiración: más larga tras punto que tras coma
+                pausa = _r.uniform(0.12, 0.22) if trozos[i].endswith(",") else _r.uniform(0.22, 0.42)
+                sil = tmp / f"{i:02d}-pausa.wav"
+                subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+                                "anullsrc=r=44100:cl=mono", "-t", f"{pausa:.2f}", str(sil)], check=True)
+                lineas.append(f"file '{sil.name}'")
+        lista.write_text("\n".join(lineas) + "\n")
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lista),
+                        "-af", "highpass=f=70,acompressor=threshold=-18dB:ratio=2.5:attack=8:release=120,"
+                        "loudnorm=I=-16:TP=-1.5:LRA=9", "-ar", "44100", "-ac", "1", str(destino)], check=True)
+        return destino.exists() and destino.stat().st_size > 1000
+    except Exception:
+        return False
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def voz_piper(voz_piper, texto: str, destino: Path, hablante: int = 0, ajustes: dict | None = None) -> None:
     """Voz Piper (la entrenada de Asuka) con los mismos ajustes de naturalidad que Athena (perfil «voz»)."""
     from piper import SynthesisConfig

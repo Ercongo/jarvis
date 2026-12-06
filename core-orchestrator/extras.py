@@ -350,13 +350,24 @@ class Extras:
             try:
                 e = estado_ordenador()
                 if e["bat"] is not None and e["bat_estado"] == "discharging":
+                    # 1/12/2026: el portátil se apagaba sin batería y Asuka dejaba de publicar ~20 h. Ahora avisa por
+                    # Telegram en cuanto lleva 3 min desenchufado, y otra vez a la mitad y a un cuarto.
+                    self._desenchufado = getattr(self, "_desenchufado", 0) or time.time()
+                    if time.time() - self._desenchufado > 180:
+                        self._avisar_una_vez("bat_red", f"Me han desenchufado: voy con batería ({e['bat']} %). Si me "
+                                             "apago, Asuka deja de publicar. Enchúfame cuando puedas.", 6 * 3600)
+                    if 15 < e["bat"] <= 25:
+                        self._avisar_una_vez("bat25", f"Batería al {e['bat']} por ciento y bajando. Enchúfame.", 3600)
+                    elif 25 < e["bat"] <= 50:
+                        self._avisar_una_vez("bat50", f"Batería a la mitad ({e['bat']} %), sin cargador.", 3 * 3600)
                     if e["bat"] <= 5:
                         self._avisar_una_vez("bat5", f"Batería al {e['bat']} por ciento. Enchúfame ya o me apagaré.", 300)
                     elif e["bat"] <= 15:
                         self._avisar_una_vez("bat15", f"Batería baja: {e['bat']} por ciento. Conviene enchufar el portátil.", 1800)
-                elif e["bat_estado"] in ("charging", "full"):
-                    self._avisados.pop("bat15", None)
-                    self._avisados.pop("bat5", None)
+                elif e["bat_estado"] in ("charging", "full", "not charging"):
+                    self._desenchufado = 0
+                    for k in ("bat15", "bat5", "bat25", "bat50", "bat_red"):
+                        self._avisados.pop(k, None)
                 if e["temp"] is not None and e["temp"] >= 88:
                     self._avisar_una_vez("temp", f"El portátil está muy caliente: {e['temp']} grados.", 900)
                 if e["disco_libre"] < 3 or e["disco_usado"] >= 95:

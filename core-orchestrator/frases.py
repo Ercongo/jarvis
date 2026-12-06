@@ -14,20 +14,21 @@ _ultima: dict[str, str] = {}
 
 FRASES = {
     "si": ["¿Sí?", "Dime.", "Te escucho.", "¿Qué necesitas?", "A tus órdenes.", "¿En qué te ayudo?", "Aquí estoy."],
-    "de_nada": ["De nada. Aquí estaré.", "Para eso estoy.", "Cuando quieras.", "A mandar.", "Encantado de ayudar.",
+    "de_nada": ["De nada. Aquí estaré.", "Para eso estoy.", "Cuando quieras.", "A mandar.", "Encantada de ayudar.",
                 "No hay de qué."],
     "en_linea": ["Todos los sistemas en línea.", "Sistemas operativos y listos.", "Todo en orden por aquí.",
-                 "Ya estoy despierto y funcionando.", "Listo para lo que necesites.", "Arranque completado sin novedad."],
+                 "Ya estoy despierta y funcionando.", "Lista para lo que necesites.", "Arranque completado sin novedad."],
     "aviso_voz": ["Di Jarvis cuando me necesites.", "Llámame cuando quieras.", "Estaré atento.",
                   "Si me necesitas, di mi nombre."],
     "no_entiendo": ["No te he entendido bien, ¿me lo repites?", "Perdona, no lo he pillado. ¿Me lo dices otra vez?",
-                    "No estoy seguro de qué me pides. ¿Puedes decirlo de otra forma?",
+                    "No estoy segura de qué me pides. ¿Puedes decirlo de otra forma?",
                     "Se me ha escapado. ¿Lo repites, por favor?"],
     "foto": ["Foto hecha.", "Clic. Ya la tengo.", "¡Sonríe! Hecho.", "Listo, foto guardada.", "Ya está la foto."],
     "te_veo": ["Sí, te veo.", "Sí, te tengo delante.", "Te veo perfectamente.", "Claro, ahí estás."],
     "no_te_veo": ["Ahora mismo no te veo. Ponte delante de la cámara.", "No te veo. ¿Estás frente a la pantalla?",
                   "No veo a nadie delante de la cámara."],
-    "hola_de_nuevo": ["Hola de nuevo.", "Bienvenido de vuelta.", "Ya estás aquí otra vez.", "Qué bien, has vuelto."],
+    "hola_de_nuevo": ["Hola de nuevo, cariño.", "Qué bien que has vuelto.", "Ya estás aquí otra vez, cielo.",
+                      "¡Hola otra vez! Te echaba de menos."],
 }
 
 # Respuestas fijas de los módulos → alternativas. {0}, {1}… son los grupos del patrón.

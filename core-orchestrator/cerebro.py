@@ -34,7 +34,7 @@ PREFERENCIA_CHAT = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gp
                     "qwen/qwen3.8-27b"]
 # Para trabajos secundarios (resúmenes, datos de fondo…): primero los pequeños, así el grande queda libre para
 # entender órdenes. Con la clave gratuita cada modelo tiene su propio cupo de ~8000 tokens por minuto.
-PREFERENCIA_LIGERA = ["openai/gpt-oss-20b", "llama-3.1-8b-instant", "qwen/qwen3.8-27b", "openai/gpt-oss-120b"]
+PREFERENCIA_LIGERA = ["openai/gpt-oss-20b", "llama-3.1-8b-instant", "openai/gpt-oss-120b"]  # 3/12: sin qwen3.8, su cupo es para la vista
 PREFERENCIA_VOZ = ["whisper-large-v3", "whisper-large-v3-turbo"]
 # Modelos que ven imágenes (el primero que ofrezca la clave)
 PREFERENCIA_VISION = ["qwen/qwen3.8-27b", "meta-llama/llama-4-maverick-17b-128e-instruct",
@@ -178,7 +178,8 @@ class Cerebro:
             return False
         self.modelos_chat = [m for m in PREFERENCIA_CHAT if m in ids]
         self.modelo_voz = next((m for m in PREFERENCIA_VOZ if m in ids), None)
-        self.modelo_vision = next((m for m in PREFERENCIA_VISION if m in ids), None)
+        self.modelos_vision = [m for m in PREFERENCIA_VISION if m in ids]
+        self.modelo_vision = next(iter(self.modelos_vision), None)
         self.log(f"cerebro: Groq listo · cerebro {', '.join(self.modelos_chat) or 'ninguno'} · oído {self.modelo_voz}"
                  f" · vista {self.modelo_vision or 'ninguna'}")
         self.al_cambiar()
@@ -313,11 +314,42 @@ class Cerebro:
         raise SinConexion(ultimo)
 
     # ---------- vista
-    def ver(self, imagen_url: str, sistema: str, pregunta: str, max_tokens: int = 400) -> str:
+    def ver_rotando(self, imagen_url: str, sistema: str, pregunta: str, max_tokens: int = 400) -> str:
+        """Como ver(), pero si el modelo de visión principal está sin cupo prueba los otros de Groq (cada uno tiene su
+        propio tope por minuto y por día): para trabajos largos de visión, como el control de realismo de las fotos."""
+        ultimo: Exception | None = None
+        for m in getattr(self, "modelos_vision", None) or [self.modelo_vision]:
+            if not m or self._pausa.get(m, 0) > time.time():
+                continue
+            try:
+                return self.ver(imagen_url, sistema, pregunta, max_tokens, modelo=m)
+            except SinConexion as e:
+                ultimo = e
+        # 6/12/2026: de reserva, la visión de OmniRoute (Gemini y demás, si su clave tiene cupo gratis). Si falla, se
+        # deja descansar 30 min para no gastar tiempo en cada foto.
+        if self._pausa.get("omniroute-vista", 0) <= time.time():
+            try:
+                import omniroute
+                r = omniroute.OmniRoute(log=lambda *_: None)._peticion("/chat/completions", {
+                    "model": "auto/vision", "temperature": 0.2, "max_tokens": max_tokens,
+                    "messages": [{"role": "system", "content": sistema},
+                                 {"role": "user", "content": [{"type": "text", "text": pregunta},
+                                                              {"type": "image_url", "image_url": {"url": imagen_url}}]}]},
+                    timeout=90)
+                texto = (r["choices"][0]["message"].get("content") or "").strip()
+                if texto:
+                    return re.sub(r"(?s)<think>.*?</think>", "", texto).strip()
+            except Exception as e:
+                self._pausa["omniroute-vista"] = time.time() + 1800
+                ultimo = ultimo or SinConexion(f"vista (OmniRoute): {str(e)[:120]}")
+        raise ultimo or SinConexion("vista no disponible")
+
+    def ver(self, imagen_url: str, sistema: str, pregunta: str, max_tokens: int = 400, modelo: str | None = None) -> str:
         """Pregunta sobre una imagen (data URL) al modelo con visión."""
-        if not self.vision_activa:
+        modelo = modelo or self.modelo_vision
+        if not (self.clave and modelo) or time.time() <= self._sin_red_hasta or self._pausa.get(modelo, 0) > time.time():
             raise SinConexion("vista no disponible")
-        cuerpo = {"model": self.modelo_vision, "temperature": 0.2, "max_completion_tokens": max_tokens,
+        cuerpo = {"model": modelo, "temperature": 0.2, "max_completion_tokens": max_tokens,
                   "messages": [{"role": "system", "content": sistema},
                                {"role": "user", "content": [{"type": "text", "text": pregunta},
                                                             {"type": "image_url", "image_url": {"url": imagen_url}}]}]}
@@ -327,7 +359,7 @@ class Cerebro:
         except urllib.error.HTTPError as e:
             detalle = e.read()[:300].decode("utf-8", "ignore")
             if e.code == 429:
-                self._pausar(self.modelo_vision, e)
+                self._pausar(modelo, e)
             raise SinConexion(f"vista: HTTP {e.code} {detalle[:120]}") from e
         texto = (r["choices"][0]["message"].get("content") or "").strip()
         return re.sub(r"(?s)<think>.*?</think>", "", texto).strip()
@@ -353,14 +385,39 @@ class Cerebro:
 ESTILO_COLOQUIAL = ("Habla coloquial y natural, como una amiga de confianza de España que le echa una mano: tutea, frases cortas, expresiones normales de aquí (oye, mira, venga, genial, qué tal, menudo, vaya, tal cual) sin abusar y sin repetir la misma, reacciona como una persona («uy», «anda», «qué bien») cuando pegue. Nada de formalismos de mayordomo ni de frases de manual («Por supuesto», «Con mucho gusto», «Lamento informarte», «¿En qué más puedo ayudarte?»). Si no sabes algo, dilo como lo diría cualquiera («ni idea, ¿lo busco?»).")
 
 
+def conocer_asuka() -> str:
+    """Quién es Asuka, para que entienda de qué le habla Dani y para qué (sale de la biblia de Nexus)."""
+    resumen = ""
+    try:
+        e = json.loads((Path.home() / "jarvis/nexus/estado.json").read_text(encoding="utf-8"))
+        i = e.get("id") or {}
+        resumen = str((i.get("biblia") or {}).get("resumen") if isinstance(i.get("biblia"), dict) else i.get("biblia") or "")
+        nombre = i.get("nombre") or "Asuka Kamado Ackerman"
+    except Exception:
+        nombre = "Asuka Kamado Ackerman"
+    return (f"ASUKA: {nombre} es la influencer virtual creada con IA que tú gestionas con tu módulo Nexus para Dani, "
+            "que es su creador (a veces habla de ella en primera persona: «mis fotos», «mi peinado», porque es su "
+            "personaje). Pelirroja de rizos rojo intenso, gafas finas de metal, sevillana, gamer (Xbox, Call of Duty), "
+            "programadora, motera, de gimnasio y fan del anime; coqueta y sensual sin pasarse, con humor; nunca niega "
+            "ser IA. Tiene Instagram, TikTok, Facebook, X, Pinterest y YouTube; publica 2 fotos y 1 vídeo al día y "
+            "ahora también canciones (rap, rock, épica vikinga, himnos, anime) y videoclips. "
+            + (f"Su biblia: {resumen[:500]} " if resumen else "")
+            + "Cuando Dani habla de Asuka, quiere crear o gestionar SU contenido (fotos, vídeos, canciones, "
+            "publicaciones, textos) o saber cómo va: no le hables de él ni de su móvil.")
+
+
 def identidad() -> str:
     """Cómo es el asistente según el perfil: su género y cómo trata a la persona (llaves dobladas: va a .format)."""
     p = perfil()
     partes = []
     if str(p.get("genero", "")).lower().startswith("f"):
-        partes.append("Eres una asistente: habla de ti en femenino (\"estoy lista\", \"encantada\").")
+        partes.append(f"Eres {p.get('nombre') or 'Athena'}, una asistente: eres mujer y SIEMPRE hablas de ti en femenino "
+                      "(\"estoy lista\", \"encantada\", \"despierta\", \"segura\"), nunca en masculino.")
+    partes.append(conocer_asuka())
     if (p.get("estilo") or "coloquial") == "coloquial":
         partes.append(ESTILO_COLOQUIAL)
+    if p.get("personalidad"):
+        partes.append(f"Tu carácter: {p['personalidad']}")
     usuario = p.get("usuario") or {}
     if usuario.get("nombre"):
         partes.append(f"La persona se llama {usuario['nombre']}.")

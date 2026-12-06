@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import subprocess
 import queue
+import re
 import random
 import threading
 import time
@@ -57,6 +58,9 @@ class Telegram:
         self.respuestas: queue.Queue | None = None     # mientras esperamos un "sí/no"
         self.al_recibir_archivo: Callable[[Path, bool], str] | None = None   # Jarvis lo abre en el portátil
         self.para_redes: Callable[[Path, str], str | None] | None = None     # Nexus: publicarlo en las redes
+        self.al_boton: Callable[[str], str] | None = None                    # Nexus: «Aprobar» / «Corregir»
+        self.al_corregir: Callable[[str, str], str] | None = None            # Nexus: el texto de la corrección
+        self.corrigiendo: tuple[str, float] | None = None                    # (lote, desde) esperando el texto
 
     @property
     def activo(self) -> bool:
@@ -69,23 +73,66 @@ class Telegram:
         with urllib.request.urlopen(urllib.request.Request(url, data=cuerpo), timeout=timeout) as r:
             return json.load(r)
 
+    def _anotar(self, quien: str, texto: str) -> None:
+        """30/11/2026: lo que Athena le manda a Dani (y los archivos que él envía) pasa al hilo de la conversación,
+        para que «que salga antes», «guárdalas» o «súbelo» se entiendan por lo último que se dijo."""
+        f = getattr(self, "al_anotar", None)
+        if f and texto:
+            try:
+                f(quien, texto)
+            except Exception:
+                pass
+
     def enviar(self, texto: str, chat: int | None = None) -> None:
         texto = con_nombre(texto)
         chat = chat or self.dueno
         if not (self.activo and chat):
             return
+        self._anotar("assistant", texto)
         try:
             self._api("sendMessage", {"chat_id": chat, "text": texto[:4000]})
         except Exception as e:
             self.log(f"telegram: no se pudo enviar ({type(e).__name__})")
 
-    def enviar_foto(self, ruta: str, pie: str = "") -> None:
+    @staticmethod
+    def _teclado(botones: list[tuple[str, str]] | None) -> str:
+        return json.dumps({"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in botones]]}) if botones else ""
+
+    def enviar_video(self, ruta: str, pie: str = "", botones: list[tuple[str, str]] | None = None) -> bool:
+        """Vídeo que se ve dentro de Telegram (hasta 50 MB), con botones opcionales debajo."""
+        if not (self.activo and self.dueno):
+            return False
+        self._anotar("assistant", "[te he mandado un vídeo] " + (pie or ""))
+        frontera = uuid.uuid4().hex
+        partes = []
+        campos = [("chat_id", str(self.dueno)), ("caption", pie[:1000]), ("supports_streaming", "true")]
+        if botones:
+            campos.append(("reply_markup", self._teclado(botones)))
+        for nombre, valor in campos:
+            partes.append(f'--{frontera}\r\nContent-Disposition: form-data; name="{nombre}"\r\n\r\n{valor}\r\n'.encode())
+        partes.append(f'--{frontera}\r\nContent-Disposition: form-data; name="video"; filename="{Path(ruta).name}"\r\n'
+                      f'Content-Type: video/mp4\r\n\r\n'.encode() + Path(ruta).read_bytes() + b"\r\n")
+        partes.append(f"--{frontera}--\r\n".encode())
+        req = urllib.request.Request(f"https://api.telegram.org/bot{self.token}/sendVideo", data=b"".join(partes),
+                                     headers={"Content-Type": f"multipart/form-data; boundary={frontera}"})
+        try:
+            urllib.request.urlopen(req, timeout=180).read()
+            return True
+        except Exception as e:
+            self.log(f"telegram: no se pudo enviar el vídeo ({type(e).__name__})")
+            return False
+
+    def enviar_foto(self, ruta: str, pie: str = "", botones: list[tuple[str, str]] | None = None) -> None:
         if not (self.activo and self.dueno):
             return
+        self._anotar("assistant", "[te he mandado una foto] " + (pie or ""))
         frontera = uuid.uuid4().hex
         datos = Path(ruta).read_bytes()
         partes = []
-        for nombre, valor in (("chat_id", str(self.dueno)), ("caption", pie)):
+        campos = [("chat_id", str(self.dueno)), ("caption", pie[:1024])]
+        if botones:
+            campos.append(("reply_markup", self._teclado(botones)))
+        for nombre, valor in campos:
             partes.append(f'--{frontera}\r\nContent-Disposition: form-data; name="{nombre}"\r\n\r\n{valor}\r\n'.encode())
         partes.append(f'--{frontera}\r\nContent-Disposition: form-data; name="photo"; filename="{Path(ruta).name}"\r\n'
                       f'Content-Type: image/{"png" if ruta.endswith(".png") else "jpeg"}\r\n\r\n'.encode() + datos + b"\r\n")
@@ -166,11 +213,14 @@ class Telegram:
         while True:
             try:
                 r = self._api("getUpdates", {"offset": self.offset, "timeout": 50,
-                                             "allowed_updates": json.dumps(["message"])}, timeout=65)
+                                             "allowed_updates": json.dumps(["message", "callback_query"])}, timeout=65)
                 espera = 5
                 for upd in r.get("result", []):
                     self.offset = upd["update_id"] + 1
-                    self._recibir(upd.get("message") or {})
+                    if upd.get("callback_query"):
+                        self._boton(upd["callback_query"])
+                    else:
+                        self._recibir(upd.get("message") or {})
             except urllib.error.HTTPError as e:
                 if e.code == 401:
                     self.log("telegram: el token no es válido. Revisa ~/jarvis/telegram.json")
@@ -180,6 +230,22 @@ class Telegram:
             except Exception:
                 time.sleep(espera)                       # sin internet: reintenta con calma
                 espera = min(espera * 2, 60)     # tras un corte, como mucho 1 minuto
+
+    def _boton(self, cb: dict) -> None:
+        """Un botón pulsado bajo un mensaje (Aprobar / Corregir). Solo cuenta si es del dueño."""
+        msg = cb.get("message") or {}
+        try:
+            self._api("answerCallbackQuery", {"callback_query_id": cb["id"]})
+        except Exception:
+            pass
+        if (msg.get("chat") or {}).get("id") != self.dueno or not self.dueno:
+            return
+        try:                                            # quita los botones: que no se pulse dos veces
+            self._api("editMessageReplyMarkup", {"chat_id": self.dueno, "message_id": msg.get("message_id"),
+                                                 "reply_markup": json.dumps({"inline_keyboard": []})})
+        except Exception:
+            pass
+        self.ordenes.put(("boton", cb.get("data") or ""))
 
     def _recibir(self, msg: dict) -> None:
         chat = (msg.get("chat") or {}).get("id")
@@ -219,10 +285,53 @@ class Telegram:
             return
         if not texto:
             return
+        citada = msg.get("reply_to_message") or {}
+        if citada.get("photo") and getattr(self, "retocar", None):   # contesta a una foto: «quítale el móvil»
+            self.ordenes.put(("retoque", (citada["photo"][-1]["file_id"], citada.get("caption", ""), texto)))
+            return
+        if self.corrigiendo and time.time() - self.corrigiendo[1] < 1800 and not texto.startswith("/"):
+            lote, self.corrigiendo = self.corrigiendo[0], None   # el siguiente texto es la corrección pedida
+            self.ordenes.put(("correccion", (lote, texto)))
+            return
         if self.respuestas is not None:               # estamos esperando un "sí/no"
             self.respuestas.put(texto)
             return
         self.ordenes.put(("texto", texto))
+
+    CUENTAS_ASUKA = ("asukakamadoackerman", "hola.kamadoackermanasuka", "ucy6ou-kv1fzhiebtfss2pcw")
+
+    def _bajar_enlace(self, url: str) -> tuple[str, str]:
+        """Baja con yt-dlp un vídeo de TikTok/YouTube/Instagram SOLO si es de una cuenta de Asuka (lo suyo se puede
+        republicar; lo de otros, no). Devuelve (ruta, "") o ("", motivo)."""
+        import shutil
+        import subprocess
+        yt = str(Path.home() / "jarvis/venv/bin/yt-dlp")
+        if not Path(yt).exists():
+            yt = shutil.which("yt-dlp") or ""
+        if not yt:
+            return "", "falta yt-dlp en el portátil."
+        try:
+            info = subprocess.run([yt, "--no-playlist", "--print", "%(uploader_id)s|%(channel_id)s|%(uploader)s", url],
+                                  capture_output=True, text=True, timeout=90).stdout.strip().lower()
+        except Exception as e:
+            return "", f"no puedo leer el enlace ({type(e).__name__})."
+        if not info:
+            return "", "el enlace no abre (¿es privado o lo han borrado?)."
+        if not any(c in info for c in self.CUENTAS_ASUKA):
+            return "", (f"ese vídeo es de otra cuenta ({info.split('|')[-1] or info.split('|')[0]}). Solo republico "
+                        "vídeos de Asuka: lo de otros no se puede subir como suyo.")
+        dest = Path.home() / "Descargas/Telegram"
+        dest.mkdir(parents=True, exist_ok=True)
+        plantilla = str(dest / f"enlace_{time.strftime('%Y%m%d-%H%M%S')}.%(ext)s")
+        try:
+            subprocess.run([yt, "--no-playlist", "-f", "mp4/bv*+ba/b", "--merge-output-format", "mp4", "-o", plantilla,
+                            url], capture_output=True, text=True, timeout=300)
+        except Exception as e:
+            return "", f"no he podido bajarlo ({type(e).__name__})."
+        hechos = sorted(dest.glob("enlace_*.mp4"), key=lambda p: p.stat().st_mtime)
+        if not hechos or time.time() - hechos[-1].stat().st_mtime > 400:
+            return "", "yt-dlp no ha dejado el vídeo."
+        return str(hechos[-1]), ""
 
     def _trabajar(self) -> None:
         while True:
@@ -238,16 +347,48 @@ class Telegram:
                         nombre = f"Foto_{time.strftime('%Y-%m-%d_%H-%M-%S')}.jpg"
                     ruta = self._descargar(file_id, carpeta, nombre)
                     self.log(f"telegram: recibido {ruta}")
+                    import re as _re                     # foto + «quítale el móvil del café», «hazla hiperrealista»…
+                    if es_foto and pie.strip() and getattr(self, "retocar", None) and _re.search(
+                            r"(?i)\b(qu[ií]ta\w*|cambia\w*|hazla|haz que|retoca\w*|edita\w*|pon\w*|añade\w*|"
+                            r"hiperrealista|realista|mejora\w*|arregla\w*|que sea|borra\w*|elimina\w*)\b", pie):
+                        self.enviar("🎨 Me pongo con el retoque; tardo un par de minutos.")
+                        self.enviar(self.retocar(ruta, "", pie.strip()) or "Hecho.")
+                        continue
                     if pie.strip() and self.para_redes:      # «instagram», «todas», «xbox»… → lo publica Asuka
                         r = self.para_redes(ruta, pie.strip())
                         if r:
                             self.enviar("📥 " + r)
                             continue
+                    self._ultimo_archivo = (ruta, time.time())   # por si luego escribe «súbelo a Instagram»
+                    self._anotar("user", f"[te he enviado {'una foto' if es_foto else 'un vídeo'}: {ruta}]")
                     aviso = self.al_recibir_archivo(ruta, es_foto) if self.al_recibir_archivo else ""
                     self.enviar(f"📥 Guardado en {carpeta.parent.name}/Telegram/{ruta.name}. {aviso}".strip())
                     if pie.strip():                   # si la foto lleva texto, se trata como una orden
                         r = self.procesar(pie.strip())
                         self.enviar(r.get("texto") or "Hecho.")
+                    continue
+                if tipo == "boton":
+                    r = self.al_boton(valor) if self.al_boton else ""
+                    if r.startswith("corregir:"):
+                        self.corrigiendo = (r.split(":", 1)[1], time.time())
+                        self.enviar("✏️ ¿Qué cambio? Escríbemelo o mándame una nota de voz (p. ej. «cambia el texto, "
+                                    "más corto», «quítale la taza de la foto» o «no lo publiques»).")
+                    elif r:
+                        self.enviar(r)
+                    continue
+                if tipo == "correccion":
+                    lote, texto = valor
+                    self.enviar("✏️ Me pongo con la corrección.")
+                    self.enviar((self.al_corregir(lote, texto) if self.al_corregir else "") or "Hecho.")
+                    continue
+                if tipo == "retoque":
+                    file_id, pie, texto = valor
+                    carpeta = Path(subprocess.run(["xdg-user-dir", "PICTURES"], capture_output=True, text=True)
+                                   .stdout.strip() or Path.home()) / "Telegram"
+                    ruta = self._descargar(file_id, carpeta, f"Retoque_{time.strftime('%Y-%m-%d_%H-%M-%S')}.jpg")
+                    self.log(f"telegram: retoque pedido sobre {ruta.name}: {texto[:120]}")
+                    self.enviar("🎨 Me pongo con el retoque; tardo un par de minutos.")
+                    self.enviar(self.retocar(ruta, pie, texto) or "Hecho.")
                     continue
                 if tipo == "voz":
                     if not self.transcribir:
@@ -261,8 +402,52 @@ class Telegram:
                         self.enviar("No he entendido la nota de voz.")
                         continue
                     self.enviar(f"🎤 «{texto}»")
+                    if self.corrigiendo and time.time() - self.corrigiendo[1] < 1800 and self.al_corregir:
+                        lote, self.corrigiendo = self.corrigiendo[0], None
+                        self.enviar("✏️ Me pongo con la corrección.")
+                        self.enviar(self.al_corregir(lote, texto) or "Hecho.")
+                        continue
                 else:
                     texto = valor
+                # 30/11/2026: Dani pega un enlace de TikTok/YouTube/Instagram de Asuka y luego «súbelo a…»: antes se
+                # abría en el navegador y «súbelo» acababa subiendo el volumen. Ahora se guarda el enlace, y al pedir
+                # que se suba se baja (solo si el vídeo es de las cuentas de Asuka) y va al mismo camino que un vídeo.
+                m_url = re.search(r"https?://\S*(tiktok\.com|youtube\.com/shorts|youtu\.be|instagram\.com/(reel|p))\S*",
+                                  texto, re.I)
+                if m_url:
+                    self._ultimo_enlace = (m_url.group(0), time.time())
+                    resto = texto.replace(m_url.group(0), "").strip()
+                    if not re.search(r"(?i)\b(s[uú]be|publica|pon|cuelga|redes|instagram|facebook|youtube|todas)\w*",
+                                     resto):
+                        self.enviar("🔗 Tengo el enlace. Dime «súbelo a Instagram y Facebook» (o «a todas») y lo bajo y "
+                                    "lo publico. Solo vale para vídeos de las cuentas de Asuka.")
+                        continue
+                    texto = resto
+                enl = getattr(self, "_ultimo_enlace", None)
+                if (enl and self.para_redes and time.time() - enl[1] < 1800
+                        and not (getattr(self, "_ultimo_archivo", None) and self._ultimo_archivo[1] > enl[1])
+                        and re.search(r"(?i)\b(s[uú]bel[oa]s?|s[uú]be|publ[ií]ca\w*|p[oó]nl[oa]s?|c[uú]elga\w*|redes|"
+                                      r"instagram|facebook|youtube|todas)\b", texto)):
+                    self.enviar("⬇️ Bajo el vídeo del enlace…")
+                    ruta, motivo = self._bajar_enlace(enl[0])
+                    self._ultimo_enlace = None
+                    if not ruta:
+                        self.enviar("No lo he podido subir: " + motivo)
+                        continue
+                    self._ultimo_archivo = (ruta, time.time())
+                    if not re.search(r"(?i)\b(instagram|facebook|youtube|tiktok|twitch|pinterest|todas|xbox)\b", texto):
+                        texto = texto + " a todas"
+                ult = getattr(self, "_ultimo_archivo", None)    # 27/11/2026: foto sin texto y luego «súbelo a…»
+                if (ult and self.para_redes and time.time() - ult[1] < 1800 and len(texto) < 160
+                        and re.search(r"(?i)\b(s[uú]bel[oa]s?|publ[ií]cal[oa]s?|p[oó]nl[oa]s?|c[uú]elgal[oa]s?|"
+                                      r"instagram|facebook|youtube|tiktok|todas)\b", texto)
+                        and re.search(r"(?i)\b(instagram|facebook|youtube|tiktok|twitch|pinterest|todas|redes|xbox)\b",
+                                      texto)):
+                    r2 = self.para_redes(ult[0], texto)
+                    if r2:
+                        self._ultimo_archivo = None
+                        self.enviar("📥 " + r2)
+                        continue
                 if texto in ("/start", "/ayuda", "ayuda"):
                     self.enviar("Soy Jarvis. Escríbeme lo mismo que me dirías en voz alta (sin decir «Jarvis»).")
                     continue

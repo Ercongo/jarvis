@@ -190,6 +190,18 @@ class YouTube:
         hecho += ["descripción", "palabras clave", "idioma y país"] + (["banner"] if url_banner else [])
         return hecho
 
+    def poner_enlaces(self, enlaces: str) -> bool:
+        """Añade al final de la descripción del canal sus otras redes (si no estaban ya). True si ha cambiado algo."""
+        c = self.canal()
+        canal = dict(self.cfg.get("_branding", {}).get("channel", {}))
+        desc = canal.get("description", "") or ""
+        if "instagram.com" in desc:
+            return False
+        canal["description"] = (desc.rstrip() + "\n\n" + enlaces).strip()[:1000]
+        self._json("PUT", "channels", {"part": "brandingSettings"},
+                   {"id": c["id"], "brandingSettings": {"channel": canal}})
+        return True
+
     # ---------- vídeos
     def subir(self, video: Path, titulo: str, descripcion: str, etiquetas: list[str], publico: bool = True) -> dict:
         """Sube un Short. Marca «contenido alterado o sintético» (lo exige YouTube a los vídeos hechos con IA)."""

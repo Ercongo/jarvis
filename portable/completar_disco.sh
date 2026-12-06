@@ -1,7 +1,7 @@
 #!/bin/bash
 # Completa un disco portátil ya construido, sin borrarlo ni rehacerlo:
 #   - pone al día el asistente de /opt/jarvis (código y scripts; los entornos de Python se conservan);
-#   - IA local de reserva: Ollama + qwen2.5:1.5b (antes fallaba porque faltaba zstd);
+#   - IA local de reserva: Ollama + qwen3:1.7b (antes fallaba porque faltaba zstd);
 #   - LibreDWG compilado (para leer planos DWG: Ubuntu 26.04 no lo trae);
 #   - OmniRoute preparado en /opt/omniroute (cada persona lo configura al entrar);
 #   - paquetes de Python nuevos, Archify, HyperFrames (con su Chrome) y GSAP en /opt/jarvis-herramientas;
@@ -67,14 +67,14 @@ chroot "$MONTAJE" /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin 
     apt-get update -qq
     apt-get install -y -qq zstd xz-utils curl ca-certificates build-essential pkg-config git bzip2 >/dev/null
 
-    echo "▸ IA local de reserva: Ollama + qwen2.5:1.5b"
+    echo "▸ IA local de reserva: Ollama + qwen3:1.7b"
     if [ -x /usr/local/bin/ollama ] || [ -x /usr/bin/ollama ] || \
        { curl -fsSL https://ollama.com/install.sh -o /tmp/ollama.sh && sh /tmp/ollama.sh; }; then
         export OLLAMA_MODELS=/usr/share/ollama/.ollama/models
         mkdir -p $OLLAMA_MODELS
         OLLAMA_HOST=127.0.0.1:11555 ollama serve >/tmp/ollama.log 2>&1 & P=$!
         sleep 8
-        OLLAMA_HOST=127.0.0.1:11555 ollama pull qwen2.5:1.5b || falta "modelo qwen2.5:1.5b"
+        OLLAMA_HOST=127.0.0.1:11555 ollama pull qwen3:1.7b || falta "modelo qwen3:1.7b"
         kill $P 2>/dev/null; wait $P 2>/dev/null
         id ollama >/dev/null 2>&1 && chown -R ollama:ollama /usr/share/ollama
         systemctl enable ollama 2>/dev/null || true
@@ -167,7 +167,7 @@ for p in /usr/local/bin/ollama /usr/bin/ollama /usr/local/bin/dwg2dxf /opt/omnir
          /opt/jarvis-herramientas/restic /opt/jarvis/instalar_alexa.sh /opt/jarvis/instalar_searxng.sh /usr/bin/vlc /usr/bin/librecad /usr/bin/firefox; do
     if [ -e "$MONTAJE$p" ]; then echo "  ✔ $p"; fi
 done | tee -a "$LOG"
-ls "$MONTAJE/usr/share/ollama/.ollama/models/manifests" -R 2>/dev/null | grep -q "1.5b" && echo "  ✔ modelo qwen2.5:1.5b" | tee -a "$LOG"
+ls "$MONTAJE/usr/share/ollama/.ollama/models/manifests" -R 2>/dev/null | grep -q "1.7b" && echo "  ✔ modelo qwen3:1.7b" | tee -a "$LOG"
 echo "  Omitidos: $(sort -u "$MONTAJE/var/log/paquetes_omitidos.txt" 2>/dev/null | tr '\n' ' ')" | tee -a "$LOG"
 grep -q "root=UUID=" "$MONTAJE/boot/grub/grub.cfg" && echo "  ✔ menú de arranque por UUID" | tee -a "$LOG"
 df -h "$MONTAJE" | tail -1 | tee -a "$LOG"

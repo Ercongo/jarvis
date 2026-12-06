@@ -154,6 +154,8 @@ ORDENES_CONOCIDAS = (
     "RADIO Y PÓDCAST: pon la radio / pon Cadena SER / pon los 40 [en el echo]; pon el pódcast <x>; pon el último "
     "episodio de <x>; busca pódcast de <tema>; para la radio. "
     "COPIAS: haz una copia de seguridad [en el disco usb]; cuándo fue la última copia. "
+    "VENTANA: minimízate; vuelve; modo ventana. "
+    "DISCO PORTÁTIL: prepara el disco portátil; actualiza el disco portátil; estado del disco portátil. "
     "RED: cómo va internet / test de velocidad. "
     "DIAGRAMAS Y VÍDEOS ANIMADOS: haz un esquema/diagrama/mapa mental de <tema o proceso>; haz un vídeo animado sobre "
     "<tema> [sin voz]."
@@ -171,6 +173,14 @@ def _ordenes_fijas() -> list[str]:
                     "que hora es", "que dia es hoy", "no me molestes", "sube el volumen", "baja el volumen"]
 
 
+def corregir_oido(texto: str) -> str:
+    """Lo que el oído suele entender mal y lía al resto: «Nessus» por Nexus, «Ponyotube» por pon en YouTube…"""
+    t = re.sub(r"(?i)^\s*(nessus|nesus|nexo|nexos|next us|neksus|nexxus|lexus)\b[,.]?", "nexus,", texto)
+    t = re.sub(r"(?i)\bpon(?:y|i|e)?o? ?tube\b|\bcon youtube\b", "pon en youtube", t)
+    t = re.sub(r"(?i)^\s*(atenea|atenas|atena)\b[,.]?\s*", "", t)
+    return t
+
+
 def _nexus_directo(t: str) -> bool:
     try:
         from nexus import es_entrada_directa
@@ -184,6 +194,19 @@ def es_orden_fija(texto: str) -> bool:
     if not t:
         return False
     if re.search(r"\bvoz (de asuka|de antes|anterior|normal|de siempre|original|de athena)\b", t):
+        return True
+    # 30/11/2026: quejas sobre lo que crea Asuka, «revisa/elimina las fotos que no se parezcan» y «lora»: van directas
+    # a Nexus (el cerebro las contestaba con frases vacías o lo confundía con la limpieza del ordenador)
+    if (re.search(r"\b(pesim\w*|malisim\w*|horrible|fatal|cutre|no es realista|no son realistas|no se parece)\b", t)
+            and re.search(r"\b(video ?clip|videos?|fotos?|imagen(es)?|clips?|cancion(es)?|reel|momento)\b", t)) \
+            or (re.search(r"\b(revisa|elimina|borra|limpia|quita|aparta|repasa)\w*", t)
+                and re.search(r"\b(fotos?|imagen(es)?|videos?|clips?|material)\b", t)
+                and re.search(r"\b(asuka|parezca\w*|fallos?|errores)\b", t)) \
+            or re.search(r"\btik ?tok\b.*\b(conecta\w*|codigo|modo|borrador|directo|estado)\b|\blora\b|\bsky ?reels?\b|\b(clips?|videos?)\b.*\btik ?tok\b|\binforme semanal\b|\bcupo\b.*\bkaggle\b", t):
+        return True
+    if re.search(r"\b(que|cuantos) analisis\b|\banalisis (tienes|guardados|hechos)\b|\brepositorios (analizados|que has analizado)\b"
+                 r"|\bvoz (de|para|en) (los )?videos\b|\britmo diario\b|\b(foto|fotos) de (la )?(manana|tarde)\b"
+                 r"|\bcancion(es)?\b.*\b(asuka|rap|rock|vikinga|himno|anime)\b", t):
         return True
     # lo que trabaja con sus archivos de oficina: las reglas de oficina son exactas (abren, suman y añaden de
     # verdad); el cerebro de reserva contestaba «no tengo el contenido» o se inventaba la suma
@@ -338,7 +361,7 @@ class Interfaz:
         srv.daemon_threads = True
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         log(f"interfaz en http://127.0.0.1:{PUERTO_UI}")
-        try:                                            # el panel de Nexus en el móvil (puerto 8766, con llave)
+        try:                                            # el panel de Nexus en el móvil (puerto 8767, con llave)
             import pasarela_movil
             pasarela_movil.arrancar(log)
         except Exception as e:
@@ -976,9 +999,40 @@ class Voz:
                                           noise_scale=self.ruido, noise_w_scale=self.ritmo)
         except ImportError:
             pass
-        log(f"voz: {ruta.name} (hablante {self.hablante}) · reproductor: {self.player[0]}")
+        # voz neuronal de Edge (p. ej. Ximena): mucho más humana; Piper queda de reserva sin internet. El texto de
+        # cada frase va a los servidores de Microsoft (lo eligió el usuario el 9 nov 2026).
+        self.motor = str(os.environ.get("JARVIS_VOZ_MOTOR") or ajustes.get("motor") or "piper")
+        self.voz_edge = str(ajustes.get("edge_voz") or "es-ES-XimenaNeural")
+        self._edge_caido = 0.0
+        log(f"voz: {self.voz_edge if self.motor == 'edge' else ruta.name}"
+            f"{' (reserva: ' + ruta.name + ')' if self.motor == 'edge' else f' (hablante {self.hablante})'}"
+            f" · reproductor: {self.player[0]}")
+
+    def _edge(self, texto: str, destino: Path) -> bool:
+        """Una frase con la voz de Edge, con un pelín de variación de ritmo y tono para que no suene en serie."""
+        if time.time() - self._edge_caido < 300:             # tras un fallo, 5 min con Piper sin volver a probar
+            return False
+        try:
+            import asyncio
+            import random as _r
+            import edge_tts
+            mp3 = destino.with_suffix(".mp3")
+            viva = texto.rstrip().endswith(("?", "!"))
+            com = edge_tts.Communicate(texto, self.voz_edge, rate=f"{_r.randint(-2, 4) + (3 if viva else 0):+d}%",
+                                       pitch=f"{_r.randint(-2, 2) + (3 if viva else 0):+d}Hz")
+            asyncio.run(asyncio.wait_for(com.save(str(mp3)), timeout=10))
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(mp3), "-ar", "24000", "-ac", "1",
+                            "-sample_fmt", "s16", str(destino)], check=True, timeout=20)
+            mp3.unlink(missing_ok=True)
+            return destino.exists() and destino.stat().st_size > 1000
+        except Exception as ex:
+            self._edge_caido = time.time()
+            log(f"voz: Edge no responde ({str(ex)[:80]}); 5 min con Piper")
+            return False
 
     def sintetizar(self, texto: str, destino: Path) -> None:
+        if self.motor == "edge" and self._edge(texto, destino):
+            return
         with wave.open(str(destino), "wb") as w:
             if hasattr(self.voz, "synthesize_wav"):
                 if self.config is not None:
@@ -1201,6 +1255,7 @@ class Jarvis:
         self._canal = threading.local()               # ¿la orden viene de Telegram?
         self.tg = Telegram(self._procesar_telegram, self.decir,
                            self._transcribir_archivo if self.oido else None, log)
+        self.tg.al_anotar = self._anotar_dialogo        # 30/11/2026: lo que Athena manda por Telegram da contexto
         self.sist.avisar = self.tg.enviar             # los recordatorios llegan también al móvil
         self.tg.al_recibir_archivo = self._archivo_recibido
         self.extras = Extras(self.decir, self.ui, log, self.herr, avisar=self.tg.enviar, sist=self.sist)
@@ -1286,13 +1341,21 @@ class Jarvis:
         self.radio = Radio(log, alexa=self.alexa)       # emisoras (Radio Browser) y pódcast
         from copias import Copias
         self.copias = Copias(log, decir=self.decir)     # copias de seguridad cifradas (restic)
+        from ventana import Ventana
+        self.ventana = Ventana(log)                      # minimizarse / ventana pequeña con una sola pantalla
+        from disco_portable import DiscoPortable
+        self.disco = DiscoPortable(log, avisar=self.tg.enviar)    # el disco USB: copia, instalador y herramientas
         from nexus import Nexus                         # proyecto de redes: personaje IA, contenido y publicación
         self.nexus = Nexus(self.cerebro, self.decir, log, ui=self.ui, estudio=self.estudio, voz=self.voz,
                            avisar=self.tg.enviar, enviar_foto=self.tg.enviar_foto,
                            enviar_documento=self.tg.enviar_documento,
                            es_telegram=lambda: getattr(self._canal, "tg", False))
         self.ui.nexus = self.nexus
+        self.tg.retocar = self.nexus.retocar                # contestar a una foto en Telegram = retocarla
         self.tg.para_redes = self.nexus.desde_telegram      # foto/vídeo + «instagram», «todas», «xbox» → lo publica
+        self.nexus.tg = self.tg                             # vistas previas con botones Aprobar / Corregir
+        self.tg.al_boton = self.nexus.boton
+        self.tg.al_corregir = self.nexus.corregir_lote
         from voz_personaje import VozPersonaje             # «pon la voz de Asuka» / «pon tu voz de antes»
         self.voz_personaje = VozPersonaje(self, Voz, log)
         threading.Timer(90, self.nexus.recordar).start()   # una pregunta de Nexus sin contestar se repite al arrancar
@@ -1302,12 +1365,7 @@ class Jarvis:
         except (OSError, ValueError):
             recien_encendido = True
         if recien_encendido:                            # (no una pestaña nueva en cada reinicio del asistente)
-            threading.Timer(45, lambda: _abrir("http://127.0.0.1:8765/nexus")).start()
-
-            def _redes():                               # y sus redes, para ver lo que ha publicado
-                for i, u in enumerate(self.nexus.urls_perfiles()):
-                    threading.Timer(4 * i, lambda u=u: _abrir(u)).start()
-            threading.Timer(60, _redes).start()
+            threading.Timer(45, lambda: _abrir("http://127.0.0.1:8765/nexus")).start()   # solo el panel, sin sus redes
         from visual import Visual                       # diagramas (Archify) y vídeos animados (HyperFrames)
         self.visual = Visual(self.cerebro, self.decir, log, avisar=self.tg.enviar,
                              enviar_documento=self.tg.enviar_documento,
@@ -1395,6 +1453,11 @@ class Jarvis:
             except Exception as e:
                 log(f"resumen de la mañana: {e!r}")
         ahora = dt.datetime.now()
+        # de madrugada la cámara confunde sombras con caras («has vuelto» cada 20 minutos toda la noche) y tampoco
+        # tiene gracia que salude cada vez que te levantas: sin saludos de 0 a 8 ni más de uno por hora
+        if ahora.hour < 8 or time.time() - getattr(self, "_ultimo_saludo", 0) < 3600:
+            return ""
+        self._ultimo_saludo = time.time()
         texto = frase("hola_de_nuevo") if minutos < 90 else \
             f"{frase('hola_de_nuevo')} Has estado fuera unas {round(minutos / 60)} horas."
         proximos = [r for r in leer_recordatorios()
@@ -1545,6 +1608,27 @@ class Jarvis:
             log(f"telegram: recibida una clave de {servicio} (no se guarda en el registro)")
             return {"texto": comprobar_clave(servicio, m.group(2)) + " Borra tu mensaje con la clave, por seguridad.",
                     "susurro": None, "despues": None, "archivo": None}
+        m = re.search(r"(?i)\bclaves?\s+de\s+tik\s?tok\W+([A-Za-z0-9]{10,40})\W+([A-Za-z0-9]{20,64})\b", texto)
+        if m:                                           # app de TikTok (Content Posting API): ni al registro ni a la IA
+            import nexus_tiktok
+            nexus_tiktok.guardar_app(m.group(1), m.group(2))
+            log("telegram: recibidas las claves de la app de TikTok (no se guardan en el registro)")
+            return {"texto": "Claves de tu app de TikTok guardadas. Ahora dime «nexus, conecta tiktok» y da permiso "
+                             "con la cuenta de Asuka. Borra tu mensaje con las claves, por seguridad.",
+                    "susurro": None, "despues": None, "archivo": None}
+        m = re.search(r"\b(apify_api_[A-Za-z0-9]{20,})\b", texto)
+        if m:                                           # clave de Apify (tendencias de TikTok): ni al registro ni a la IA
+            import nexus_tendencias
+            nexus_tendencias.guardar_clave(m.group(1))
+            log("telegram: recibida una clave de Apify (no se guarda en el registro)")
+            try:
+                aviso = nexus_tendencias.comprobar()
+            except Exception as e:
+                aviso = f"Clave de Apify guardada (no he podido comprobarla: {type(e).__name__})."
+            threading.Thread(target=lambda: self.tg.enviar("Asuka: " + self.nexus.actualizar_tendencias()),
+                             daemon=True).start()
+            return {"texto": aviso + " Ahora miro las tendencias de TikTok en España. Borra tu mensaje con la clave, "
+                             "por seguridad.", "susurro": None, "despues": None, "archivo": None}
         m = re.search(r"\b(sk-or-v1-[A-Za-z0-9]{20,})\b", texto)
         if m:                                           # la clave de OpenRouter (Nex): ni al registro ni a la IA
             log("telegram: recibida una clave de OpenRouter (no se guarda en el registro)")
@@ -1829,6 +1913,7 @@ class Jarvis:
         llamado, resto = separar_nombre(entrada)
         if llamado and resto:                          # por Telegram también se escribe "Jarvis, …"
             entrada = resto
+        entrada = corregir_oido(entrada)
         pr = getattr(self.saber, "practica", None)     # ¿contesta «sí, hazlo» a un plan de los que propone?
         if profundidad == 0 and pr is not None and pr.pendiente_vigente() and pr.es_respuesta(entrada):
             log(f"plan: respuesta «{entrada}»")
@@ -1898,6 +1983,14 @@ class Jarvis:
             log(f"respuesta escrita ({r.get('origen')}): {r.get('texto', '')[:300]}")
             return {"texto": r.get("texto", ""), "origen": r.get("origen", ""), "archivo": str(r.get("archivo") or ""),
                     "segundos": round(time.time() - t0, 1)}
+
+    def _anotar_dialogo(self, quien: str, texto: str) -> None:
+        """Avisos de Athena por Telegram («foto programada a las 20:23», «Publicado → …») y archivos que manda Dani:
+        entran en el hilo para que la respuesta siguiente («que salga antes», «guárdalas») tenga contexto."""
+        if time.time() - self._ultimo_dialogo > 600:
+            self.dialogo = []
+        self.dialogo = (self.dialogo + [{"role": quien, "content": texto[:500]}])[-10:]
+        self._ultimo_dialogo = time.time()
 
     # ---------- cerebro en la nube
     def _con_cerebro(self, entrada: str) -> dict | None:
@@ -2093,7 +2186,7 @@ class Jarvis:
 
     def _procesar_una(self, entrada: str, profundidad: int) -> dict:
         t0 = time.time()
-        for modulo, nombre in ((self.aprende, "aprendizaje"), (self.molestar, "molestar"), (self.alexa, "alexa"), (self.radio, "radio"), (self.copias, "copias"), (self.voz_personaje, "voz"), (self.nexus, "nexus"), (self.ultimos, "ultimos"), (self.instalar, "instalar"), (self.medios, "medios"), (self.movil, "movil"), (self.asistente, "asistente"), (self.omni, "omniroute"), (self.actualizador, "actualizar"), (self.audio, "audio"), (self.apis, "apis"), (self.servicios, "servicios_ia"), (self.visual, "visual"), (self.nex, "nex"), (self.saber, "saber"), (self.estudio, "estudio"), (self.oficina, "oficina"),
+        for modulo, nombre in ((self.ventana, "ventana"), (self.disco, "disco_portable"), (self.aprende, "aprendizaje"), (self.molestar, "molestar"), (self.alexa, "alexa"), (self.radio, "radio"), (self.copias, "copias"), (self.voz_personaje, "voz"), (self.nexus, "nexus"), (self.ultimos, "ultimos"), (self.instalar, "instalar"), (self.medios, "medios"), (self.movil, "movil"), (self.asistente, "asistente"), (self.omni, "omniroute"), (self.actualizador, "actualizar"), (self.audio, "audio"), (self.apis, "apis"), (self.servicios, "servicios_ia"), (self.visual, "visual"), (self.nex, "nex"), (self.saber, "saber"), (self.estudio, "estudio"), (self.oficina, "oficina"),
                                (self.creativo, "creativo"), (self.vision, "vision"),
                                (self.correo, "correo"),
                                (self.cal, "calendario"),

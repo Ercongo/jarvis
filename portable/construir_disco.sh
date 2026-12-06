@@ -225,13 +225,13 @@ chroot "$MONTAJE" /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin 
     mkdir -p /opt/jarvis/voces/$V
     { curl -fsSL --retry 3 -o /opt/jarvis/voces/$V/$V.onnx.json $B.json && \
       curl -fsSL --retry 3 -o /opt/jarvis/voces/$V/$V.onnx $B; } || { rm -rf /opt/jarvis/voces/$V; falta "voz davefx"; }
-    # IA local de reserva: Ollama + qwen2.5:1.5b (contesta sin internet si el cerebro en la nube no puede)
+    # IA local de reserva: Ollama + qwen3:1.7b (contesta sin internet si el cerebro en la nube no puede)
     if curl -fsSL https://ollama.com/install.sh -o /tmp/ollama.sh && sh /tmp/ollama.sh; then
         export OLLAMA_MODELS=/usr/share/ollama/.ollama/models
         mkdir -p $OLLAMA_MODELS
         ollama serve >/tmp/ollama.log 2>&1 & P=$!
         sleep 8
-        ollama pull qwen2.5:1.5b || falta "modelo qwen2.5:1.5b"
+        ollama pull qwen3:1.7b || falta "modelo qwen3:1.7b"
         kill $P 2>/dev/null; wait $P 2>/dev/null
         id ollama >/dev/null 2>&1 && chown -R ollama:ollama /usr/share/ollama
         systemctl enable ollama 2>/dev/null || true

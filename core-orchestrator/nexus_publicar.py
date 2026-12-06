@@ -11,7 +11,8 @@ Las claves las pone la persona en el portátil con  bash ~/jarvis/configurar_red
 
 La app de Meta puede quedarse en «modo desarrollo»: así solo publica en las cuentas de quien la administra, que es
 justo lo que hace falta, y no necesita la revisión de Meta.
-TikTok y Pinterest piden revisar la app antes de dejar publicar: siguen yendo a mano desde la cola.
+Pinterest pide revisar la app antes de dejar publicar: sigue yendo a mano desde la cola. TikTok va por su API oficial
+(nexus_tiktok.py): al borrador de su bandeja o directo, según la app de Dani.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import time
 import urllib.error
@@ -52,6 +54,12 @@ def conectadas() -> list[str]:
             out.append("instagram")
     if all(c.get("x", {}).get(k) for k in ("api_key", "api_secret", "token", "token_secret")):
         out.append("x")
+    try:                                                    # 6/12/2026: TikTok por su API oficial
+        import nexus_tiktok
+        if nexus_tiktok.conectado():
+            out.append("tiktok")
+    except Exception:
+        pass
     return out
 
 
@@ -162,16 +170,88 @@ def _ig_publicar(contenedor: str) -> dict:
     return {"id": r["id"], "url": p.get("permalink", "")}
 
 
+def _ig_feed(ruta: Path) -> Path:
+    """3/12/2026: el feed de Instagram solo admite de 4:5 (vertical) a 1,91:1 (apaisada); las fotos del LoRA son 832x1216
+    (más estrechas) y daban «The aspect ratio is not supported». Se recorta una copia a 4:5 dejando más margen arriba
+    (donde está la cara) o, si es demasiado apaisada, a 1,91:1 por el centro."""
+    from PIL import Image
+    with Image.open(ruta) as im:
+        w, h = im.size
+        r = w / h
+        if 0.8 <= r <= 1.91:
+            return ruta
+        if r < 0.8:
+            nh = int(w / 0.8)
+            arriba = int((h - nh) * 0.3)
+            caja = (0, arriba, w, arriba + nh)
+        else:
+            nw = int(h * 1.91)
+            izq = (w - nw) // 2
+            caja = (izq, 0, izq + nw, h)
+        destino = Path("/tmp") / f"ig_{ruta.stem}.jpg"
+        im.convert("RGB").crop(caja).save(destino, quality=95)
+    return destino
+
+
+GRAPH_NUEVO = "https://graph.facebook.com/v24.0"   # is_ai_generated y trial_params son de versiones recientes
+
+
+_SIN_OPCIONES = Path.home() / ".cache/athena_ig_sin_opciones.json"
+
+
+def _ig_crear(base: dict, extra: dict) -> dict:
+    """Crea el contenedor de Instagram con las opciones nuevas (etiqueta oficial de IA, reel de prueba, texto
+    alternativo). Si Meta rechaza alguna («Application does not have permission», 6/12/2026), prueba quitando primero el
+    reel de prueba y luego todo, y apunta lo rechazado 7 días para no repetir la llamada fallida en cada publicación."""
+    m = config()["meta"]
+    try:
+        vetadas = {k: t for k, t in json.loads(_SIN_OPCIONES.read_text()).items() if time.time() - t < 7 * 86400}
+    except (OSError, ValueError):
+        vetadas = {}
+    extra = {k: v for k, v in extra.items() if k not in vetadas}
+    intentos = [extra] + ([{k: v for k, v in extra.items() if k != "trial_params"}] if "trial_params" in extra else [])
+    for opciones in intentos:
+        if not opciones:
+            continue
+        try:
+            r = _http("POST", f"{GRAPH_NUEVO}/{m['ig_id']}/media?" + urllib.parse.urlencode({**base, **opciones}))
+            _apuntar_vetadas(vetadas)
+            return r
+        except ErrorRed as ex:
+            if "HTTP 4" not in str(ex):
+                raise
+            print(f"nexus_publicar: Instagram no acepta {sorted(opciones)} ({str(ex)[:120]})")
+            for k in opciones:
+                if len(intentos) == 1 or k == "trial_params" or opciones is not intentos[0]:
+                    vetadas[k] = time.time()
+    _apuntar_vetadas(vetadas)
+    return _http("POST", f"{GRAPH}/{m['ig_id']}/media?" + urllib.parse.urlencode(base))
+
+
+def _apuntar_vetadas(vetadas: dict) -> None:
+    try:
+        _SIN_OPCIONES.parent.mkdir(parents=True, exist_ok=True)
+        _SIN_OPCIONES.write_text(json.dumps(vetadas))
+    except OSError:
+        pass
+
+
+def _alt(texto: str) -> str:
+    t = re.sub(r"#\w+|https?://\S+|@\w+", "", texto or "")
+    t = re.sub(r"\s+", " ", t).strip()
+    return ("Asuka (influencer creada con IA), joven pelirroja con gafas. " + t)[:990]
+
+
 def instagram_foto(ruta: Path, texto: str) -> dict:
     """Instagram solo coge fotos desde una dirección pública: se sube antes a la página de Facebook SIN publicar
     (no se ve en la página) y se usa la dirección de esa copia."""
     m = config()["meta"]
     tok = m["page_token"]
-    oculta = facebook_foto(ruta, "", publicada=False)
+    oculta = facebook_foto(_ig_feed(ruta), "", publicada=False)
     img = _http("GET", f"{GRAPH}/{oculta['id']}?fields=images&access_token={tok}")
     url = max(img.get("images", []), key=lambda i: i.get("width", 0))["source"]
-    c = _http("POST", f"{GRAPH}/{m['ig_id']}/media?" + urllib.parse.urlencode(
-        {"image_url": url, "caption": texto[:2200], "access_token": tok}))
+    c = _ig_crear({"image_url": url, "caption": texto[:2200], "access_token": tok},
+                  {"is_ai_generated": "true", "alt_text": _alt(texto)})
     return _ig_publicar(c["id"])
 
 
@@ -181,15 +261,28 @@ def instagram_carrusel(rutas: list[Path], texto: str) -> dict:
     tok = m["page_token"]
     hijos = []
     for r in rutas[:10]:
-        oculta = facebook_foto(r, "", publicada=False)
+        oculta = facebook_foto(_ig_feed(r), "", publicada=False)
         img = _http("GET", f"{GRAPH}/{oculta['id']}?fields=images&access_token={tok}")
         url = max(img.get("images", []), key=lambda i: i.get("width", 0))["source"]
         h = _http("POST", f"{GRAPH}/{m['ig_id']}/media?" + urllib.parse.urlencode(
             {"image_url": url, "is_carousel_item": "true", "access_token": tok}))
         hijos.append(h["id"])
-    c = _http("POST", f"{GRAPH}/{m['ig_id']}/media?" + urllib.parse.urlencode(
-        {"media_type": "CAROUSEL", "children": ",".join(hijos), "caption": texto[:2200], "access_token": tok}))
+    c = _ig_crear({"media_type": "CAROUSEL", "children": ",".join(hijos), "caption": texto[:2200],
+                   "access_token": tok}, {"is_ai_generated": "true"})
     return _ig_publicar(c["id"])
+
+
+def facebook_album(rutas: list[Path], texto: str) -> dict:
+    """1/12/2026: varias fotos en una sola publicación de la página (como el carrusel de Instagram): se suben ocultas y
+    se publican juntas en el muro."""
+    m = config()["meta"]
+    ids = [facebook_foto(r, "", publicada=False)["id"] for r in rutas[:10]]
+    datos = {"message": texto, "access_token": m["page_token"]}
+    for i, x in enumerate(ids):
+        datos[f"attached_media[{i}]"] = json.dumps({"media_fbid": x})
+    r = _http("POST", f"{GRAPH}/{m['page_id']}/feed", urllib.parse.urlencode(datos).encode(),
+              {"Content-Type": "application/x-www-form-urlencoded"})
+    return {"id": r.get("id"), "url": f"https://www.facebook.com/{r.get('id')}"}
 
 
 def instagram_historia(ruta: Path) -> dict:
@@ -211,6 +304,19 @@ def instagram_historia(ruta: Path) -> dict:
     r = _ig_publicar(c["id"])
     r["url"] = r.get("url") or "https://www.instagram.com/stories/"
     return r
+
+
+def poner_web_pagina(url: str) -> str:
+    """El campo «sitio web» de la página de Facebook (lo que se ve en su información)."""
+    c = config().get("meta", {})
+    if not c.get("page_token"):
+        return "sin Facebook"
+    try:
+        _http("POST", f"{GRAPH}/{c['page_id']}?" + urllib.parse.urlencode({"website": url,
+                                                                          "access_token": c["page_token"]}), timeout=30)
+        return "ok"
+    except ErrorRed as ex:
+        return str(ex)[:160]
 
 
 def estadisticas() -> dict:
@@ -293,6 +399,44 @@ def facebook_responder(id_comentario: str, texto: str) -> dict:
         {"message": texto[:8000], "access_token": tok}), timeout=40)
 
 
+def mensajes_privados(red: str = "instagram", n: int = 20) -> list[dict]:
+    """Conversaciones privadas cuyo último mensaje es de la otra persona (sin contestar). Instagram va con el permiso
+    «instagram_manage_messages» (ya dado); Messenger necesita «pages_messaging»."""
+    m = config().get("meta", {})
+    if not m.get("page_token"):
+        return []
+    propio = {m.get("ig_id"), m.get("page_id")}
+    r = _http("GET", f"{GRAPH}/{m['page_id']}/conversations?" + urllib.parse.urlencode(
+        {"platform": "instagram" if red == "instagram" else "messenger", "limit": n,
+         "fields": "id,updated_time,messages.limit(4){id,message,from,created_time}", "access_token": m["page_token"]}),
+        timeout=40)
+    out = []
+    for conv in r.get("data", []):
+        msgs = (conv.get("messages") or {}).get("data", [])          # el más reciente primero
+        if not msgs:
+            continue
+        ult = msgs[0]
+        de = ult.get("from") or {}
+        if de.get("id") in propio:
+            continue                                                  # el último lo escribió ella: ya contestado
+        hilo = [("ella" if (x.get("from") or {}).get("id") in propio else "otra") + ": " + (x.get("message") or "")
+                for x in reversed(msgs[1:])]
+        out.append({"id": ult["id"], "conv": conv["id"], "usuario": de.get("id", ""), "tipo": "privado",
+                    "autor": ("@" + de["username"]) if de.get("username") else (de.get("name") or "alguien"),
+                    "texto": ult.get("message") or "", "hilo": hilo, "red": red,
+                    "fecha": (ult.get("created_time") or "")[:16].replace("T", " "),
+                    "creado": ult.get("created_time") or ""})
+    return out
+
+
+def responder_privado(red: str, usuario: str, texto: str) -> dict:
+    """Respuesta por privado (Instagram o Messenger) dentro de la ventana de 24 h que permite Meta."""
+    m = config()["meta"]
+    return _http("POST", f"{GRAPH}/{m['page_id']}/messages?" + urllib.parse.urlencode({"access_token": m["page_token"]}),
+                 json.dumps({"recipient": {"id": usuario}, "message": {"text": texto[:1000]},
+                             "messaging_type": "RESPONSE"}).encode(), {"Content-Type": "application/json"}, timeout=40)
+
+
 def instagram_publicaciones(n: int = 25) -> list[dict]:
     m = config()["meta"]
     r = _http("GET", f"{GRAPH}/{m['ig_id']}/media?" + urllib.parse.urlencode(
@@ -329,13 +473,30 @@ def rendimiento(n: int = 25) -> list[dict]:
     return out
 
 
-def instagram_reel(ruta: Path, texto: str) -> dict:
-    """Subida «reanudable» desde el propio portátil: no hace falta servidor público."""
+def perfiles() -> dict:
+    """Seguidores de Instagram y de la página de Facebook (para el informe semanal)."""
     m = config()["meta"]
     tok = m["page_token"]
-    c = _http("POST", f"{GRAPH}/{m['ig_id']}/media?" + urllib.parse.urlencode(
-        {"media_type": "REELS", "upload_type": "resumable", "caption": texto[:2200], "share_to_feed": "true",
-         "access_token": tok}))
+    ig = _http("GET", f"{GRAPH}/{m['ig_id']}?fields=followers_count,follows_count,media_count&access_token={tok}",
+               timeout=30)
+    fb = _http("GET", f"{GRAPH}/{m['page_id']}?fields=followers_count,fan_count&access_token={tok}", timeout=30)
+    return {"instagram": ig.get("followers_count"), "ig_sigue": ig.get("follows_count"),
+            "ig_publicaciones": ig.get("media_count"), "facebook": fb.get("followers_count") or fb.get("fan_count")}
+
+
+def instagram_reel(ruta: Path, texto: str, prueba: bool = False, audio: str = "") -> dict:
+    """Subida «reanudable» desde el propio portátil: no hace falta servidor público. 3/12/2026: con la etiqueta
+    oficial de contenido IA; «prueba» = reel de prueba (Instagram lo enseña primero a quien NO la sigue y, si funciona,
+    pasa solo a sus seguidores); «audio» = nombre del sonido (su canción)."""
+    m = config()["meta"]
+    tok = m["page_token"]
+    extra = {"is_ai_generated": "true"}
+    if prueba:
+        extra["trial_params"] = json.dumps({"graduation_strategy": "SS_PERFORMANCE"})
+    if audio:
+        extra["audio_name"] = audio[:100]
+    c = _ig_crear({"media_type": "REELS", "upload_type": "resumable", "caption": texto[:2200], "share_to_feed": "true",
+                   "access_token": tok}, extra)
     datos = ruta.read_bytes()
     _http("POST", c["uri"], datos, {"Authorization": f"OAuth {tok}", "offset": "0", "file_size": str(len(datos))},
           timeout=900)
@@ -376,21 +537,44 @@ def x_post(texto: str, foto: Path | None = None) -> dict:
 
 
 # ================================================================ una sola puerta
-def publicar(red: str, tipo: str, ruta: Path, texto: str, titulo: str = "", extra: list[Path] | None = None) -> dict:
+def _cinco_hashtags(texto: str, maximo: int = 5) -> str:
+    """Desde diciembre de 2025 Instagram solo admite 5 hashtags por publicación: se quedan los 5 primeros distintos
+    y el resto se quita (sin dejar huecos raros)."""
+    vistos: list[str] = []
+    def cambia(m):
+        t = m.group(0).lower()
+        if t in vistos or len(vistos) >= maximo:
+            return ""
+        vistos.append(t)
+        return m.group(0)
+    t = re.sub(r"#\w+", cambia, texto or "")
+    return re.sub(r"[ \t]{2,}", " ", t).strip()
+
+
+def publicar(red: str, tipo: str, ruta: Path, texto: str, titulo: str = "", extra: list[Path] | None = None,
+             prueba: bool = False, audio: str = "") -> dict:
     if red not in conectadas():
         raise ErrorRed(f"{red} sin conectar")
     if tipo == "carrusel":
         if red == "instagram":
-            return instagram_carrusel([ruta] + list(extra or []), texto)
+            return instagram_carrusel([ruta] + list(extra or []), _cinco_hashtags(texto))
         if red == "facebook":
-            return facebook_foto(ruta, texto)            # en Facebook, la primera foto
+            return facebook_album([ruta] + list(extra or []), texto)
         raise ErrorRed(f"en {red} no hay carrusel")
     if red == "facebook":
         return facebook_movimiento(ruta, texto, titulo) if tipo == "video" else facebook_foto(ruta, texto)
     if red == "instagram":
+        texto = _cinco_hashtags(texto)
         if tipo == "historia":
             return instagram_historia(ruta)
-        return instagram_reel(ruta, texto) if tipo == "video" else instagram_foto(ruta, texto)
+        return instagram_reel(ruta, texto, prueba, audio) if tipo == "video" else instagram_foto(ruta, texto)
+    if red == "tiktok":
+        if tipo != "video":
+            raise ErrorRed("en TikTok de momento solo subo vídeos")
+        import nexus_tiktok
+        r = nexus_tiktok.publicar(ruta, texto)
+        return {"id": r.get("publish_id", ""), "url": r.get("url", ""), "modo": r.get("modo", ""),
+                "privacidad": r.get("privacidad", "")}
     if red == "x":
         if tipo == "video":
             raise ErrorRed("en X de momento solo publico texto y fotos")

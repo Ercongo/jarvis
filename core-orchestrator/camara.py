@@ -115,8 +115,9 @@ class Camara:
                 if self.activa:
                     encontradas = () if caras is None else caras.detectMultiScale(cv2.equalizeHist(gris), scaleFactor=1.2, minNeighbors=5,
                                                          minSize=(40, 40))
-                    if len(encontradas):
-                        self._ultima_cara = ahora
+                    self._seguidas = (getattr(self, "_seguidas", 0) + 1) if len(encontradas) else 0
+                    if len(encontradas) and (self._presente or self._seguidas >= 4):   # 4 fotogramas seguidos: una
+                        self._ultima_cara = ahora                                    # sombra o un cuadro no cuentan
                         if not self._presente:
                             fuera = ahora - self._ausente_desde
                             self._presente = True
@@ -219,6 +220,11 @@ class Camara:
     def manejar(self, peticion: str) -> Respuesta | None:
         t = normalizar(peticion)
         if re.search(r"\b(pantalla|captura|pantallazo|internet|google|busca\w*|busqu\w*)\b", t):
+            return None
+        # un encargo largo (prompts, instrucciones para Asuka o las redes) no es «hazme una foto»: 9 nov, un texto con
+        # «fotografía» y «cámara réflex» para Nexus acabó en una foto de la webcam
+        if len(t.split()) > 25 or re.search(r"\b(asuka|nexus|redes|instagram|tiktok|prompts?|imagenes|genera\w*|"
+                                            r"hiperrealista|reflex|dslr|publica\w*)\b", t):
             return None
         # Whisper oye "hace una foto", "realiza mi foto", "apme un a foto"... basta con que salga la palabra.
         if re.search(r"\b(foto|fotito|fotografia|selfie|autofoto|retrato)\b", t) \

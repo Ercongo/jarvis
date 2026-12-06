@@ -55,14 +55,23 @@ def _kaggle(*args: str, timeout: float = 300) -> str:
     salida = re.sub(r"[0-9a-f]{32}", "[llave]", salida)          # por si algún error repite la llave
     if r.returncode:
         raise ErrorKaggle(salida[-400:] or f"kaggle terminó con código {r.returncode}")
+    # 30/11/2026: «kernels push» devuelve 0 aunque Kaggle lo rechace («Kernel push error: Maximum batch GPU session
+    # count of 2 reached»): Athena creía que lo había lanzado y luego recogía la salida vieja.
+    if args[:2] == ("kernels", "push") and re.search(r"(?i)push error|error:|maximum .*session", salida) \
+            and "successfully" not in salida.lower():
+        raise ErrorKaggle(salida[-400:])
     return salida
 
 
-def _foto_ligera(ruta: Path) -> str:
-    """La foto, a 832 px de alto como mucho, en base64 (va dentro del propio cuaderno: no hace falta subir un dataset)."""
+# Kaggle rechaza (400 en SaveKernel) los cuadernos de más de ~1 MB, y las fotos van dentro del cuaderno: tope con margen.
+TOPE_CUADERNO = 900_000
+
+
+def _foto_ligera(ruta: Path, alto: int = 832, calidad: int = 3) -> str:
+    """La foto, a `alto` px como mucho, en base64 (va dentro del propio cuaderno: no hace falta subir un dataset)."""
     tmp = TRABAJO / "tmp_foto.jpg"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(ruta), "-vf", "scale=-2:'min(832,ih)'", "-q:v", "3",
-                    str(tmp)], check=True, timeout=60)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(ruta), "-vf", f"scale=-2:'min({alto},ih)'", "-q:v",
+                    str(calidad), str(tmp)], check=True, timeout=60)
     datos = base64.b64encode(tmp.read_bytes()).decode()
     tmp.unlink(missing_ok=True)
     return datos
@@ -103,17 +112,24 @@ for f in glob.glob(f"{W}/**/interact_tools.py", recursive=True):
 for t in TRABAJOS:
     foto = f"{BASE}/{t['nombre']}.jpg"
     open(foto, "wb").write(base64.b64decode(t["foto"]))
-    ajustes = {"model_type": "ti2v_2_2_fastwan", "prompt": t["prompt"], "negative_prompt": NEG,
-               "image_prompt_type": "S", "image_start": foto, "resolution": "480x832",
-               "video_length": t.get("fotogramas", 121), "num_inference_steps": 3, "guidance_scale": 1,
-               "flow_shift": 3, "seed": t.get("semilla", -1), "repeat_generation": 1}
+    if t.get("modelo") == "sky":                # SkyReels V2 Diffusion Forcing 1.3B: clips largos (16 fps, 17+20k)
+        ajustes = {"model_type": "sky_df_1.3B", "prompt": t["prompt"], "negative_prompt": NEG,
+                   "image_prompt_type": "S", "image_start": foto, "resolution": "544x960",
+                   "video_length": t.get("fotogramas", 157), "num_inference_steps": 30, "guidance_scale": 6,
+                   "flow_shift": 8, "sliding_window_size": 97, "seed": t.get("semilla", -1), "repeat_generation": 1}
+    else:
+        ajustes = {"model_type": "ti2v_2_2_fastwan", "prompt": t["prompt"], "negative_prompt": NEG,
+                   "image_prompt_type": "S", "image_start": foto, "resolution": "480x832",
+                   "video_length": t.get("fotogramas", 121), "num_inference_steps": 3, "guidance_scale": 1,
+                   "flow_shift": 3, "seed": t.get("semilla", -1), "repeat_generation": 1}
     conf = f"{BASE}/{t['nombre']}.json"
     json.dump(ajustes, open(conf, "w"))
     out = f"{BASE}/out_{t['nombre']}"
     os.makedirs(out, exist_ok=True)
     t0 = time.time()
     try:
-        cod = sh(f"cd {W} && python wgp.py --process {conf} --output-dir {out} --profile 5", timeout=40 * 60)
+        cod = sh(f"cd {W} && python wgp.py --process {conf} --output-dir {out} --profile 5",
+                 timeout=(70 if t.get("modelo") == "sky" else 40) * 60)
     except subprocess.TimeoutExpired:
         cod = "tiempo"
     vids = sorted(glob.glob(f"{out}/**/*.mp4", recursive=True), key=os.path.getmtime)
@@ -139,8 +155,13 @@ def lanzar(trabajos: list[dict]) -> str:
     d = TRABAJO / "cuaderno"
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
-    lote = [{"nombre": t["nombre"], "prompt": t["prompt"], "foto": _foto_ligera(Path(t["foto"])),
-             "fotogramas": t.get("fotogramas", 121)} for t in trabajos]
+    for alto, calidad in ((832, 3), (704, 5), (640, 7)):         # que el cuaderno quepa: si no, Kaggle da 400
+        lote = [{"nombre": t["nombre"], "prompt": t["prompt"], "foto": _foto_ligera(Path(t["foto"]), alto, calidad),
+                 "fotogramas": t.get("fotogramas", 121), "modelo": t.get("modelo", "wan")} for t in trabajos]
+        if len(json.dumps(lote)) < TOPE_CUADERNO:
+            break
+    while len(lote) > 1 and len(json.dumps(lote)) >= TOPE_CUADERNO:
+        lote.pop()
     (d / "asuka_clips.py").write_text(SCRIPT.replace("__TRABAJOS__", json.dumps(lote)), encoding="utf-8")
     (d / "kernel-metadata.json").write_text(json.dumps({
         "id": f"{u}/{SLUG}", "title": SLUG, "code_file": "asuka_clips.py", "language": "python",

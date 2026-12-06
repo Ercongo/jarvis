@@ -47,7 +47,7 @@ RE_CAMARA = re.compile(
     r"|\bcomo (voy|estoy) (vestido|vestida|peinado|peinada)\b|\bque (llevo|tengo) puesto\b|\bcomo me ves\b"
     r"|\b(mira|lee|leeme) (esto|lo que te enseno|lo que tengo)\b|\bque es esto\b|\bque (pone|dice) (aqui|esto)\b"
     r"|\bcuantos dedos\b|\bde que color es (esto|lo que)\b|\bque te parece (como voy|mi )\b")
-RE_MONITOR = re.compile(r"\b(monitor|otra pantalla|pantalla grande|pantalla de la izquierda|pantalla de jarvis)\b")
+RE_MONITOR = re.compile(r"\b(monitor|otra pantalla|pantalla grande|pantalla de la interfaz|pantalla de jarvis|pantalla de athena)\b")
 RE_TODAS = re.compile(r"\b(las dos pantallas|ambas pantallas|todas las pantallas)\b")
 
 
@@ -122,9 +122,9 @@ class Vision:
             fuente = "camara"
         elif fuente not in ("pantalla", "monitor", "pantallas", "camara", "foto"):
             fuente = "pantalla"
-        if fuente == "monitor" and not re.search(r"monitor|pantalla grande|grande|asus|interfaz|panel|hud",
+        if fuente == "monitor" and not re.search(r"interfaz|panel|hud|athena|jarvis",
                                                  normalizar(pregunta)):
-            fuente = "pantalla"     # en el monitor solo está la interfaz de Jarvis: las webs y programas, en el portátil
+            fuente = "pantalla"     # en la pantalla de la interfaz solo está Jarvis: webs y programas, en la de trabajo
         borrar = True
         if fuente == "foto" or (fuente == "camara" and self.es_telegram() and self._foto_tg_reciente()):
             imagen, origen, borrar = self._foto_tg_reciente(), "una foto que te ha mandado el usuario desde el móvil", False
@@ -140,9 +140,9 @@ class Vision:
         else:
             cual = {"monitor": "monitor", "pantallas": "todas"}.get(fuente, "portatil")
             imagen = capturar_pantalla(cual)
-            origen = {"monitor": "una captura del monitor grande, donde se ve la interfaz de Jarvis",
-                      "todas": "una captura de las dos pantallas juntas"}.get(cual, "una captura de la pantalla del "
-                                                                                "portátil, donde trabaja el usuario")
+            origen = {"monitor": "una captura de la pantalla de la interfaz de Jarvis",
+                      "todas": "una captura de las dos pantallas juntas"}.get(cual, "una captura de la pantalla de "
+                                                                                "trabajo, donde trabaja el usuario")
             if not imagen:
                 return Respuesta("No he podido capturar la pantalla.")
         try:

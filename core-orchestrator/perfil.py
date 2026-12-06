@@ -44,6 +44,7 @@ DEFECTO: dict = {
     "voz": {"motor": "piper", "modelo": "", "hablante": None, "lentitud": None},
     "pantallas": {"interfaz": "auto"},  # "auto" o el nombre de la salida (HDMI-1, DP-2…) donde va la interfaz
     "usuario": {"nombre": "", "trato": ""},
+    "personalidad": "",                 # carácter del asistente (dulce, seco, gracioso…), en una frase
 }
 
 _lock = threading.Lock()

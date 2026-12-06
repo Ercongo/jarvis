@@ -1,4 +1,4 @@
-"""El panel de Nexus en el móvil: una puerta aparte (puerto 8766, toda la red de casa) que solo deja pasar el panel.
+"""El panel de Nexus en el móvil: una puerta aparte (puerto 8767, toda la red de casa) que solo deja pasar el panel.
 
 La interfaz de Athena (8765) sigue escuchando solo en el propio portátil: desde ella se pueden dar órdenes de todo tipo
 (apagar el equipo, abrir programas…) y eso no debe quedar a un paso de cualquiera de la red. Esta pasarela:
@@ -27,7 +27,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-PUERTO = 8766
+PUERTO = 8767                                    # 3/12/2026: el 8766 es de FotoVideo
 INTERNO = "http://127.0.0.1:8765"
 CONF = Path.home() / ".config/athena-nexus/movil.json"
 COOKIE = "nexus_llave"
