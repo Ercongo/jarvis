@@ -327,21 +327,23 @@ class Cerebro:
                 ultimo = e
         # 6/12/2026: de reserva, la visión de OmniRoute (Gemini y demás, si su clave tiene cupo gratis). Si falla, se
         # deja descansar 30 min para no gastar tiempo en cada foto.
+        # 7/12: con la clave gratis de Gemini van rápidos (~2 s) los «flash-lite»; los «flash» grandes tardan >60 s.
         if self._pausa.get("omniroute-vista", 0) <= time.time():
-            try:
-                import omniroute
-                r = omniroute.OmniRoute(log=lambda *_: None)._peticion("/chat/completions", {
-                    "model": "auto/vision", "temperature": 0.2, "max_tokens": max_tokens,
-                    "messages": [{"role": "system", "content": sistema},
-                                 {"role": "user", "content": [{"type": "text", "text": pregunta},
-                                                              {"type": "image_url", "image_url": {"url": imagen_url}}]}]},
-                    timeout=90)
-                texto = (r["choices"][0]["message"].get("content") or "").strip()
-                if texto:
-                    return re.sub(r"(?s)<think>.*?</think>", "", texto).strip()
-            except Exception as e:
-                self._pausa["omniroute-vista"] = time.time() + 1800
-                ultimo = ultimo or SinConexion(f"vista (OmniRoute): {str(e)[:120]}")
+            import omniroute
+            for m in ("gemini/gemini-3.5-flash-lite", "gemini/gemini-3.1-flash-lite"):
+                try:
+                    r = omniroute.OmniRoute(log=lambda *_: None)._peticion("/chat/completions", {
+                        "model": m, "temperature": 0.2, "max_tokens": max_tokens,
+                        "messages": [{"role": "system", "content": sistema},
+                                     {"role": "user", "content": [{"type": "text", "text": pregunta},
+                                                                  {"type": "image_url", "image_url": {"url": imagen_url}}]}]},
+                        timeout=45)
+                    texto = (r["choices"][0]["message"].get("content") or "").strip()
+                    if texto:
+                        return re.sub(r"(?s)<think>.*?</think>", "", texto).strip()
+                except Exception as e:
+                    ultimo = ultimo or SinConexion(f"vista (OmniRoute {m}): {str(e)[:120]}")
+            self._pausa["omniroute-vista"] = time.time() + 1800
         raise ultimo or SinConexion("vista no disponible")
 
     def ver(self, imagen_url: str, sistema: str, pregunta: str, max_tokens: int = 400, modelo: str | None = None) -> str:

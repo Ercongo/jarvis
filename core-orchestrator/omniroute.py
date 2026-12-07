@@ -59,7 +59,7 @@ ALIAS_MODELOS = {"groq": "groq", "gemini": "gemini", "cerebras": "cerebras", "op
 PREFERIDOS = {
     "groq": ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b"],
     "cerebras": ["gpt-oss-120b", "llama-3.3-70b", "qwen-3-235b"],
-    "gemini": ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"],
+    "gemini": ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"],  # 7/12: 2.5-flash ya no se da a claves nuevas
     "openrouter": ["gpt-oss-120b:free", "deepseek-chat-v3.1:free", "llama-3.3-70b-instruct:free"],
     "mistral": ["mistral-small-latest", "mistral-medium-latest"],
     "nvidia": ["gpt-oss-120b", "llama-3.3-70b-instruct"],

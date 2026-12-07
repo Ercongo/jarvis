@@ -9,9 +9,9 @@ Dos maneras de subir, según lo que permita la app de desarrollador de Dani:
              (privado); tras la auditoría, público. Lleva la etiqueta oficial de «contenido generado por IA».
 
 Puesta en marcha (una vez, la hace Dani: cuenta y condiciones son suyas):
-  1. developers.tiktok.com → Manage apps → Create app. Productos: «Login Kit» y «Content Posting API» (con Direct
-     Post activado). Scopes: user.info.basic, video.upload, video.publish. Redirect URI: http://localhost:8768/tiktok/
-     En «Sandbox», añadir la cuenta de TikTok de Asuka como «Target user».
+  1. developers.tiktok.com → Manage apps → Connect an app (tipo «Other»). Plataforma: Desktop. Productos: «Login Kit»
+     y «Content Posting API» (con Direct Post activado). Scopes: user.info.basic, video.upload, video.publish. Redirect
+     URI (Login Kit → Desktop): http://localhost:8768/tiktok/  En «Sandbox», la cuenta de Asuka como «Target user».
   2. Mandar a Athena por Telegram:  clave de tiktok <Client key> <Client secret>
   3. Decir «nexus, conecta tiktok»: se abre la página de TikTok en el portátil, Dani da permiso y listo.
      (Si la autoriza en otro aparato, la página final no carga: copiar su dirección y mandarla por Telegram:
@@ -21,6 +21,8 @@ Las claves y el permiso se guardan en ~/jarvis/tiktok.json (solo lectura para el
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import secrets
 import threading
@@ -116,10 +118,17 @@ def url_permiso() -> str:
     if not tiene_app():
         raise ErrorTikTok("faltan las claves de la app: «clave de tiktok <Client key> <Client secret>»")
     d["estado_oauth"] = secrets.token_urlsafe(16)
+    # 7/12/2026: la app es de tipo Escritorio (lo único que admite localhost) y eso exige PKCE. TikTok documenta el
+    # «code_challenge» como SHA-256 en hexadecimal; si lo rechazara, se pasa al estándar (base64url) y se reintenta.
+    d["pkce"] = secrets.token_urlsafe(48)[:64]
+    huella = hashlib.sha256(d["pkce"].encode()).digest()
+    reto = (base64.urlsafe_b64encode(huella).rstrip(b"=").decode() if d.get("pkce_modo") == "b64"
+            else huella.hex())
     _guardar(d)
     return AUTORIZAR + "?" + urllib.parse.urlencode({
         "client_key": d["client_key"], "scope": SCOPES, "response_type": "code",
-        "redirect_uri": REDIRECCION, "state": d["estado_oauth"]})
+        "redirect_uri": REDIRECCION, "state": d["estado_oauth"],
+        "code_challenge": reto, "code_challenge_method": "S256"})
 
 
 def _apuntar_token(r: dict) -> None:
@@ -144,9 +153,20 @@ def canjear(codigo_o_url: str) -> str:
         texto = q.get("code", [""])[0]
     if not texto:
         raise ErrorTikTok("no veo el código de TikTok")
-    r = _post(f"{API}/oauth/token/", {"client_key": d["client_key"], "client_secret": d["client_secret"],
-                                       "code": urllib.parse.unquote(texto), "grant_type": "authorization_code",
-                                       "redirect_uri": REDIRECCION}, form=True)
+    try:
+        r = _post(f"{API}/oauth/token/", {"client_key": d["client_key"], "client_secret": d["client_secret"],
+                                           "code": urllib.parse.unquote(texto), "grant_type": "authorization_code",
+                                           "redirect_uri": REDIRECCION, "code_verifier": d.get("pkce", "")}, form=True)
+        if "access_token" not in r and "verifier" in json.dumps(r).lower():
+            raise ErrorTikTok(json.dumps(r)[:200])
+    except ErrorTikTok as ex:
+        if "verifier" in str(ex).lower() or "challenge" in str(ex).lower():
+            d = leer()
+            d["pkce_modo"] = "b64" if d.get("pkce_modo") != "b64" else "hex"
+            _guardar(d)
+            raise ErrorTikTok("TikTok no aceptó la comprobación PKCE; ya lo he ajustado: vuelve a decir "
+                              "«nexus, conecta tiktok» y da permiso otra vez") from None
+        raise
     _apuntar_token(r)
     return f"TikTok conectado (permisos: {leer().get('scope', '')})."
 
