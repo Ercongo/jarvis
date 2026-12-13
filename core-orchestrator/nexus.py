@@ -3246,7 +3246,10 @@ class Nexus:
         d = self._ia("Eres community manager de una creadora de contenido española. Devuelve SOLO JSON.",
                      f"Creadora: {self.e['id'].get('nombre')}. {b.get('resumen', BASE)} Tono: {b.get('tono', '')}, "
                      f"coqueta y con chispa. Regla: {TRANSPARENCIA} {self.resumen_rendimiento(para_ia=True)} Hoy es "
-                     f"{time.strftime('%A %d de %B')}, foto de la {franja}: {escena}. {carrusel}Escribe su publicación en cada "
+                     f"{time.strftime('%A %d de %B')}, foto de la {franja}: {escena}. {carrusel}{self._contexto_textos()} "
+                     "13/12/2026, lo que NO funciona en sus estadísticas (0 me gusta): describir la ropa como un catálogo "
+                     "(«top marrón, jeans y chaqueta de cuero»), «outfit gamer» en cada post, «¿te atreves a…?», «bajo "
+                     "el cielo de Sevilla». Cuenta un momento o una opinión, no la ropa. Escribe su publicación en cada "
                      "red, distinta en cada una y hablando solo de lo que se ve: instagram (1-3 frases con una pregunta "
                      "o una llamada a comentar o guardar + 3 hashtags), facebook (1-2 frases con una pregunta + 1 "
                      "hashtag), x (máx. 240 caracteres, con gracia), pinterest_titulo (máx. 90) y pinterest (máx. 350, "
@@ -3271,6 +3274,11 @@ class Nexus:
         pausadas = set(self.e.get("redes_pausadas", ["x"]))
         for k, extra in (("instagram", 0), ("facebook", 4), ("x", 9), ("pinterest", 13)):
             if not d.get(k) or k in pausadas:
+                continue
+            # 13/12/2026: 23 de sus últimas 30 publicaciones en IG eran fotos sueltas con 0,4 me gusta de media: el feed
+            # de IG/FB se queda con 2 fotos al día (mediodía y tarde) y el peso pasa a reels e historias. Las fotos de
+            # la mañana y la noche siguen en Pinterest (82 impresiones de media por pin), en historias y en Threads no.
+            if k in ("instagram", "facebook") and franja in ("mañana", "noche"):
                 continue
             hk = time.strftime("%H:%M", time.localtime(time.mktime(time.strptime(f"{hoy} {hora}", "%Y-%m-%d %H:%M"))
                                                         + extra * 60))
