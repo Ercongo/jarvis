@@ -251,6 +251,14 @@ COHERENCIA = ("Exactly two arms and two hands, both hers, with natural fingers. 
               "reference photo that does not belong in the new scene.")
 REALISMO_BASE = REALISMO                                     # sin COHERENCIA: para retoques que Dani pide a propósito
 REALISMO = REALISMO + " " + COHERENCIA
+# 13/12/2026: identidad reconocible (pilares y secciones semanales). Nada de personajes con derechos en las imágenes:
+# las sagas solo se comentan en el texto.
+PILARES = {"su personalidad y su día a día en Sevilla": 40, "gaming y cultura geek (en su casa, con su setup)": 30,
+           "moda con su estética dark, atractiva y con estilo pero nunca sexual": 20, "gimnasio o su moto": 10}
+SECCIONES = {0: "#LunesGamer: recomienda un juego que está jugando y por qué en una frase",
+             2: "#MiércolesGeek: su opinión rápida sobre una saga (Star Wars, Tolkien, Dragon Ball o Juego de Tronos)",
+             4: "#ViernesDePlan: qué va a hacer el finde en Sevilla",
+             6: "#DomingoDeManta: la serie, peli o anime que se está viendo"}
 HORAS_VIDEO = ["12:15", "18:15", "18:45"]       # sin pisar las 4 fotos (9-10, 13:30-14:30, 19:30-21, 22-23)
 HORAS_REEL = ["17:30", "22:45"]                  # 2 reels al día (2/12/2026: los reels llegan a 4 veces más gente;
                                                  # su mejor hora medida son las 23:00)
@@ -1817,6 +1825,8 @@ class Nexus:
 
     def _contexto_textos(self) -> str:
         """13/12/2026: los textos salían «muy random». Cómo escribe de verdad una chica sevillana en redes hoy."""
+        seccion = SECCIONES.get(time.localtime().tm_wday, "")
+        seccion = (f" SECCIÓN DE HOY (una publicación del día la lleva, con su etiqueta): {seccion}." if seccion else "")
         tend = ["#" + t["tag"] for t in (self.e.get("hashtags_tendencia") or {}).get("tags", [])][:10]
         tend_txt = (" Temas que se mueven hoy en TikTok España (úsalos solo si pegan con la foto): "
                     + ", ".join(str(x) for x in tend[:10]) + ".") if tend else ""
@@ -1828,7 +1838,10 @@ class Nexus:
                 "algo de la foto («¿cuál es vuestro juego de mundo abierto favorito?»): úsalas en una de cada tres "
                 "publicaciones, no en todas. Prohibido: frases de autoayuda o motivación, «vibes» y «mood» de relleno, "
                 "preguntas genéricas (¿y vosotros qué?, ¿cuál es vuestro plan?), repetir «bajo el sol sevillano», "
-                "hablar del tiempo si la foto no lo enseña, inventar planes que no salen en la foto." + tend_txt)
+                "hablar del tiempo si la foto no lo enseña, inventar planes que no salen en la foto. PERSONALIDAD: "
+                "humor seco, directo e inteligente; opina (de juegos, series, sagas, del gimnasio, de Sevilla) y se "
+                "moja, como alguien con gustos claros. Es una creadora IA y no lo esconde si sale el tema." + seccion
+                + tend_txt)
 
     def plan_del_dia(self, forzar: bool = False, solo_ella: bool = False) -> str:
         """Lo que se publica hoy en cada red: textos ya humanizados, foto o vídeo, y la hora buena."""
@@ -3033,7 +3046,10 @@ class Nexus:
         tend = self.e.get("tendencias") or TENDENCIAS
         # 27/11/2026: el encuadre lo decide el código (antes lo decidía la IA y casi siempre ponía un mando o un móvil en
         # la mano, que es donde fallan las fotos): 3 de cada 4, del pecho hacia arriba y sin manos ni objetos.
-        cerca = random.random() < 0.75
+        cerca = random.random() < 0.65                      # 13/12: algo más de variedad de planos (antes 0.75)
+        # 13/12/2026: pilares de contenido (40 % personalidad y día a día, 30 % gaming y cultura geek, 20 % moda con
+        # su estética dark, 10 % gimnasio y moto) para que el perfil tenga una identidad reconocible
+        pilar = random.choices(list(PILARES), weights=list(PILARES.values()))[0]
         encuadre = ("ENCUADRE OBLIGATORIO: primer plano medio (del pecho hacia arriba), las manos FUERA de cuadro y nada "
                     "en las manos (ni mando, ni móvil, ni taza): la foto va de su cara, su pelo, su ropa, el sitio y la "
                     "luz. El «momento_es» no menciona objetos en las manos. " if cerca else
@@ -3041,7 +3057,9 @@ class Nexus:
                     "asa de la mochila; como mucho UN objeto sencillo. Di qué hace con cada mano. ")
         d = self._ia("Eres directora de fotografía de una influencer española en Instagram. Devuelve SOLO JSON.",
                      f"Creadora: {BASE} {ESTILO} {self.resumen_rendimiento(para_ia=True)} Formatos que funcionan ahora: {'; '.join(random.sample(tend, min(8, len(tend))))}. Foto de "
-                     f"{franja} para publicar hoy, {time.strftime('%A')}. ÉPOCA Y TIEMPO (obligatorio que se note en "
+                     f"{franja} para publicar hoy, {time.strftime('%A')}. TEMA DE ESTA FOTO: {pilar}. Su paleta "
+                     "de marca es negro, rojo, plata y violeta: que aparezca en la ropa, un detalle o las luces, sin "
+                     "forzarlo. ÉPOCA Y TIEMPO (obligatorio que se note en "
                      f"la ropa, el sitio, la luz y los detalles; si llueve: ropa de lluvia, paraguas, suelo mojado o "
                      f"plan de interior junto a una ventana con lluvia): {self.temporada()['es']} Elige UN momento de "
                      "estos (o uno parecido) que encaje con esa época y ese tiempo: "
