@@ -11,8 +11,8 @@ Las claves las pone la persona en el portátil con  bash ~/jarvis/configurar_red
 
 La app de Meta puede quedarse en «modo desarrollo»: así solo publica en las cuentas de quien la administra, que es
 justo lo que hace falta, y no necesita la revisión de Meta.
-Pinterest pide revisar la app antes de dejar publicar: sigue yendo a mano desde la cola. TikTok va por su API oficial
-(nexus_tiktok.py): al borrador de su bandeja o directo, según la app de Dani.
+TikTok, Pinterest y Threads van por Buffer (nexus_buffer.py, apps ya auditadas) si está conectado; si no, TikTok va
+al borrador de su bandeja con nexus_tiktok.py y Pinterest a mano.
 """
 
 from __future__ import annotations
@@ -60,7 +60,22 @@ def conectadas() -> list[str]:
             out.append("tiktok")
     except Exception:
         pass
+    try:                                                    # 13/12/2026: TikTok, Pinterest y Threads por Buffer
+        import nexus_buffer
+        for s in nexus_buffer.conectadas():
+            if s not in out:
+                out.append(s)
+    except Exception:
+        pass
     return out
+
+
+def por_buffer(red: str) -> bool:
+    try:
+        import nexus_buffer
+        return red in nexus_buffer.conectadas()
+    except Exception:
+        return False
 
 
 def _http(metodo: str, url: str, datos: bytes | None = None, cab: dict | None = None, timeout: float = 120) -> dict:
@@ -164,9 +179,19 @@ def _ig_publicar(contenedor: str) -> dict:
         if s.get("status_code") in ("ERROR", "EXPIRED"):
             raise ErrorRed(f"Instagram no ha aceptado el archivo: {s.get('status', '')}")
         time.sleep(10)
-    r = _http("POST", f"{GRAPH}/{m['ig_id']}/media_publish?" + urllib.parse.urlencode(
-        {"creation_id": contenedor, "access_token": tok}))
-    p = _http("GET", f"{GRAPH}/{r['id']}?fields=permalink&access_token={tok}")
+    for intento in range(4):                             # «Media ID is not available»: aún no está del todo listo
+        try:
+            r = _http("POST", f"{GRAPH}/{m['ig_id']}/media_publish?" + urllib.parse.urlencode(
+                {"creation_id": contenedor, "access_token": tok}))
+            break
+        except ErrorRed as ex:
+            if "Media ID is not available" not in str(ex) or intento == 3:
+                raise
+            time.sleep(20)
+    try:
+        p = _http("GET", f"{GRAPH}/{r['id']}?fields=permalink&access_token={tok}")
+    except ErrorRed:
+        p = {}
     return {"id": r["id"], "url": p.get("permalink", "")}
 
 
@@ -285,6 +310,67 @@ def facebook_album(rutas: list[Path], texto: str) -> dict:
     return {"id": r.get("id"), "url": f"https://www.facebook.com/{r.get('id')}"}
 
 
+def _vertical(ruta: Path) -> Path:
+    """13/12/2026: las historias son 9:16. Una foto 4:5 se pone entera sobre su propia versión desenfocada (como
+    hace la app al compartir un post), en vez de que Instagram la recorte o deje bandas negras."""
+    try:
+        from PIL import Image, ImageFilter, ImageEnhance
+        with Image.open(ruta) as im:
+            im = im.convert("RGB")
+            w, h = im.size
+            if abs(w / h - 9 / 16) < 0.03:
+                return ruta
+            W, H = 1080, 1920
+            k = max(W / w, H / h)
+            fondo = im.resize((int(w * k) + 1, int(h * k) + 1)).filter(ImageFilter.GaussianBlur(45))
+            fondo = ImageEnhance.Brightness(fondo).enhance(0.7)
+            x, y = (fondo.width - W) // 2, (fondo.height - H) // 2
+            lienzo = fondo.crop((x, y, x + W, y + H))
+            k2 = min(W / w, H / h)
+            frente = im.resize((int(w * k2), int(h * k2)), Image.LANCZOS)
+            lienzo.paste(frente, ((W - frente.width) // 2, (H - frente.height) // 2))
+            destino = Path.home() / ".cache/athena_historias" / (ruta.stem + "_9x16.jpg")
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            lienzo.save(destino, quality=92)
+            return destino
+    except Exception:
+        return ruta
+
+
+def facebook_historia(ruta: Path) -> dict:
+    """10/12/2026: historia (24 h) de la página de Facebook. Foto: se sube sin publicar y se pasa a historia
+    (/photo_stories). Vídeo: subida en dos fases a /video_stories."""
+    m = config()["meta"]
+    tok = m["page_token"]
+    if ruta.suffix.lower() == ".mp4":
+        ini = _http("POST", f"{GRAPH}/{m['page_id']}/video_stories?" + urllib.parse.urlencode(
+            {"upload_phase": "start", "access_token": tok}))
+        datos = ruta.read_bytes()
+        _http("POST", ini["upload_url"], datos, {"Authorization": f"OAuth {tok}", "file_size": str(len(datos))},
+              timeout=900)
+        r = _http("POST", f"{GRAPH}/{m['page_id']}/video_stories?" + urllib.parse.urlencode(
+            {"upload_phase": "finish", "video_id": ini["video_id"], "access_token": tok}))
+    else:
+        oculta = facebook_foto(_vertical(ruta), "", publicada=False)
+        r = _http("POST", f"{GRAPH}/{m['page_id']}/photo_stories?" + urllib.parse.urlencode(
+            {"photo_id": oculta["id"], "access_token": tok}))
+    return {"id": r.get("post_id") or r.get("id", ""), "url": f"https://www.facebook.com/stories/{m['page_id']}"}
+
+
+def _reintentar_ig(funcion, *args):
+    """Instagram a veces procesa mal un vídeo («Media ID is not available», «ProcessingFailedError», error 2207…):
+    se espera y se repite desde cero una vez antes de darlo por fallido."""
+    try:
+        return funcion(*args)
+    except ErrorRed as ex:
+        if not re.search(r"Media ID is not available|ProcessingFailed|2207|temporar|try again|is not ready|"
+                         r"unexpected error|An unknown error", str(ex), re.I):
+            raise
+        print(f"nexus_publicar: Instagram falló ({str(ex)[:100]}); reintento en 90 s")
+        time.sleep(90)
+        return funcion(*args)
+
+
 def instagram_historia(ruta: Path) -> dict:
     """Una historia (24 h) con una foto o un vídeo vertical."""
     m = config()["meta"]
@@ -296,7 +382,7 @@ def instagram_historia(ruta: Path) -> dict:
         _http("POST", c["uri"], datos, {"Authorization": f"OAuth {tok}", "offset": "0", "file_size": str(len(datos))},
               timeout=900)
     else:
-        oculta = facebook_foto(ruta, "", publicada=False)
+        oculta = facebook_foto(_vertical(ruta), "", publicada=False)
         img = _http("GET", f"{GRAPH}/{oculta['id']}?fields=images&access_token={tok}")
         url = max(img.get("images", []), key=lambda i: i.get("width", 0))["source"]
         c = _http("POST", f"{GRAPH}/{m['ig_id']}/media?" + urllib.parse.urlencode(
@@ -351,7 +437,7 @@ def instagram_comentarios(publicaciones: int = 12) -> list[dict]:
         for c in (p.get("comments") or {}).get("data", []):
             if propio and (c.get("username") or "").lower() == propio:
                 continue
-            out.append({"id": c["id"], "video": (p.get("caption") or "")[:60], "autor": "@" + (c.get("username") or "?"),
+            out.append({"id": c["id"], "video": (p.get("caption") or "")[:300], "autor": "@" + (c.get("username") or "?"),
                         "texto": c.get("text", ""), "fecha": (c.get("timestamp") or "")[:16].replace("T", " "),
                         "red": "instagram", "url": p.get("permalink", ""),
                         "respuestas": len((c.get("replies") or {}).get("data", []))})
@@ -386,7 +472,7 @@ def facebook_comentarios(publicaciones: int = 10) -> list[dict]:
         for c in (p.get("comments") or {}).get("data", []):
             if (c.get("from") or {}).get("id") == m["page_id"]:
                 continue                                  # los suyos no
-            out.append({"id": c["id"], "video": (p.get("message") or "")[:60],
+            out.append({"id": c["id"], "video": (p.get("message") or "")[:300],
                         "autor": (c.get("from") or {}).get("name") or "alguien", "texto": c.get("message", ""),
                         "fecha": (c.get("created_time") or "")[:16].replace("T", " "), "red": "facebook",
                         "url": p.get("permalink_url", ""), "respuestas": c.get("comment_count", 0)})
@@ -555,6 +641,11 @@ def publicar(red: str, tipo: str, ruta: Path, texto: str, titulo: str = "", extr
              prueba: bool = False, audio: str = "") -> dict:
     if red not in conectadas():
         raise ErrorRed(f"{red} sin conectar")
+    if red in ("tiktok", "pinterest", "threads") and tipo != "historia" and por_buffer(red):
+        import nexus_buffer                                 # publica de verdad, con la marca de IA en TikTok
+        if red != "tiktok":
+            texto = _cinco_hashtags(texto)
+        return nexus_buffer.publicar(red, tipo, ruta, texto, titulo, extra if tipo == "carrusel" else None)
     if tipo == "carrusel":
         if red == "instagram":
             return instagram_carrusel([ruta] + list(extra or []), _cinco_hashtags(texto))
@@ -562,12 +653,15 @@ def publicar(red: str, tipo: str, ruta: Path, texto: str, titulo: str = "", extr
             return facebook_album([ruta] + list(extra or []), texto)
         raise ErrorRed(f"en {red} no hay carrusel")
     if red == "facebook":
+        if tipo == "historia":
+            return facebook_historia(ruta)
         return facebook_movimiento(ruta, texto, titulo) if tipo == "video" else facebook_foto(ruta, texto)
     if red == "instagram":
         texto = _cinco_hashtags(texto)
         if tipo == "historia":
             return instagram_historia(ruta)
-        return instagram_reel(ruta, texto, prueba, audio) if tipo == "video" else instagram_foto(ruta, texto)
+        return (_reintentar_ig(instagram_reel, ruta, texto, prueba, audio) if tipo == "video"
+                else _reintentar_ig(instagram_foto, ruta, texto))
     if red == "tiktok":
         if tipo != "video":
             raise ErrorRed("en TikTok de momento solo subo vídeos")

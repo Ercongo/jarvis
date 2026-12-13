@@ -113,9 +113,11 @@ for t in TRABAJOS:
     foto = f"{BASE}/{t['nombre']}.jpg"
     open(foto, "wb").write(base64.b64decode(t["foto"]))
     if t.get("modelo") == "sky":                # SkyReels V2 Diffusion Forcing 1.3B: clips largos (16 fps, 17+20k)
+        # 7/12/2026: a 544x960, 157 fotogramas y 30 pasos la T4 tardaba ~5 min por paso (casi 3 h por clip) y se
+        # cortaba. Ahora 480x832, 97 fotogramas (~6 s, una sola ventana) y 20 pasos: unos 40-50 min por clip.
         ajustes = {"model_type": "sky_df_1.3B", "prompt": t["prompt"], "negative_prompt": NEG,
-                   "image_prompt_type": "S", "image_start": foto, "resolution": "544x960",
-                   "video_length": t.get("fotogramas", 157), "num_inference_steps": 30, "guidance_scale": 6,
+                   "image_prompt_type": "S", "image_start": foto, "resolution": "480x832",
+                   "video_length": t.get("fotogramas", 97), "num_inference_steps": 20, "guidance_scale": 6,
                    "flow_shift": 8, "sliding_window_size": 97, "seed": t.get("semilla", -1), "repeat_generation": 1}
     else:
         ajustes = {"model_type": "ti2v_2_2_fastwan", "prompt": t["prompt"], "negative_prompt": NEG,

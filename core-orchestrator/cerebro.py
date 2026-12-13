@@ -330,7 +330,7 @@ class Cerebro:
         # 7/12: con la clave gratis de Gemini van rápidos (~2 s) los «flash-lite»; los «flash» grandes tardan >60 s.
         if self._pausa.get("omniroute-vista", 0) <= time.time():
             import omniroute
-            for m in ("gemini/gemini-3.5-flash-lite", "gemini/gemini-3.1-flash-lite"):
+            for m in ("gemini/gemini-3.5-flash-lite", "gemini/gemini-3.5-flash", "gemini/gemini-3.1-flash-lite"):
                 try:
                     r = omniroute.OmniRoute(log=lambda *_: None)._peticion("/chat/completions", {
                         "model": m, "temperature": 0.2, "max_tokens": max_tokens,

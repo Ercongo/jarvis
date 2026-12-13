@@ -61,6 +61,10 @@ class Telegram:
         self.al_boton: Callable[[str], str] | None = None                    # Nexus: «Aprobar» / «Corregir»
         self.al_corregir: Callable[[str, str], str] | None = None            # Nexus: el texto de la corrección
         self.corrigiendo: tuple[str, float] | None = None                    # (lote, desde) esperando el texto
+        # 10/12/2026: buzón de salida. Si el portátil se queda sin red (cortes de DNS por la mañana), lo que no se
+        # pudo mandar se guarda y se reintenta cada minuto durante 24 h, en orden.
+        self._pendientes: list[tuple[float, str, tuple]] = []
+        self._cerrojo_pend = threading.Lock()
 
     @property
     def activo(self) -> bool:
@@ -92,7 +96,65 @@ class Telegram:
         try:
             self._api("sendMessage", {"chat_id": chat, "text": texto[:4000]})
         except Exception as e:
-            self.log(f"telegram: no se pudo enviar ({type(e).__name__})")
+            self.log(f"telegram: no se pudo enviar ({type(e).__name__}); queda en el buzón para reintentar")
+            self._encolar("texto", (texto, chat))
+
+    def _encolar(self, tipo: str, args: tuple) -> None:
+        with self._cerrojo_pend:
+            if len(self._pendientes) < 200:
+                self._pendientes.append((time.time(), tipo, args))
+
+    def _reenviar(self) -> None:
+        """Hilo del buzón de salida: reintenta lo que no salió (texto, vídeo, foto) cuando vuelve la red."""
+        while True:
+            time.sleep(60)
+            with self._cerrojo_pend:
+                lote, self._pendientes = self._pendientes, []
+            fallan = []
+            for i, (t, tipo, args) in enumerate(lote):
+                if time.time() - t > 86400:
+                    continue
+                try:
+                    if tipo == "texto":
+                        self._api("sendMessage", {"chat_id": args[1] or self.dueno, "text": args[0][:4000]})
+                    elif tipo == "video":
+                        if not self._subir("sendVideo", "video", *args):
+                            raise OSError("vídeo")
+                    elif tipo == "foto":
+                        if not self._subir("sendPhoto", "photo", *args):
+                            raise OSError("foto")
+                except Exception:
+                    fallan = lote[i:]                      # sigue sin red: se conserva el orden
+                    break
+            if fallan:
+                with self._cerrojo_pend:
+                    self._pendientes = fallan + self._pendientes
+            elif lote:
+                self.log(f"telegram: buzón vaciado ({len(lote)} mensajes que no habían salido)")
+
+    def _subir(self, metodo: str, campo: str, ruta: str, pie: str = "", botones=None) -> bool:
+        if not Path(ruta).exists():
+            return True                                    # el archivo ya no está: no se reintenta
+        frontera = uuid.uuid4().hex
+        partes = []
+        campos = [("chat_id", str(self.dueno)), ("caption", pie[:1000])]
+        if metodo == "sendVideo":
+            campos.append(("supports_streaming", "true"))
+        if botones:
+            campos.append(("reply_markup", self._teclado(botones)))
+        for nombre, valor in campos:
+            partes.append(f'--{frontera}\r\nContent-Disposition: form-data; name="{nombre}"\r\n\r\n{valor}\r\n'.encode())
+        tipo_mime = "video/mp4" if campo == "video" else f'image/{"png" if ruta.endswith(".png") else "jpeg"}'
+        partes.append(f'--{frontera}\r\nContent-Disposition: form-data; name="{campo}"; filename="{Path(ruta).name}"\r\n'
+                      f'Content-Type: {tipo_mime}\r\n\r\n'.encode() + Path(ruta).read_bytes() + b"\r\n")
+        partes.append(f"--{frontera}--\r\n".encode())
+        req = urllib.request.Request(f"https://api.telegram.org/bot{self.token}/{metodo}", data=b"".join(partes),
+                                     headers={"Content-Type": f"multipart/form-data; boundary={frontera}"})
+        try:
+            urllib.request.urlopen(req, timeout=180).read()
+            return True
+        except Exception:
+            return False
 
     @staticmethod
     def _teclado(botones: list[tuple[str, str]] | None) -> str:
@@ -119,7 +181,9 @@ class Telegram:
             urllib.request.urlopen(req, timeout=180).read()
             return True
         except Exception as e:
-            self.log(f"telegram: no se pudo enviar el vídeo ({type(e).__name__})")
+            self.log(f"telegram: no se pudo enviar el vídeo ({type(e).__name__}); queda en el buzón")
+            if isinstance(e, (urllib.error.URLError, TimeoutError, OSError)) and not isinstance(e, urllib.error.HTTPError):
+                self._encolar("video", (ruta, pie, botones))
             return False
 
     def enviar_foto(self, ruta: str, pie: str = "", botones: list[tuple[str, str]] | None = None) -> None:
@@ -142,7 +206,9 @@ class Telegram:
         try:
             urllib.request.urlopen(req, timeout=60).read()
         except Exception as e:
-            self.log(f"telegram: no se pudo enviar la foto ({type(e).__name__})")
+            self.log(f"telegram: no se pudo enviar la foto ({type(e).__name__}); queda en el buzón")
+            if isinstance(e, (urllib.error.URLError, TimeoutError, OSError)) and not isinstance(e, urllib.error.HTTPError):
+                self._encolar("foto", (ruta, pie, botones))
 
     def enviar_documento(self, ruta: str, pie: str = "") -> bool:
         """Manda cualquier archivo (PDF, Word, zip…) al móvil. Telegram admite hasta 50 MB."""
@@ -196,6 +262,7 @@ class Telegram:
             return
         threading.Thread(target=self._sondear, daemon=True).start()
         threading.Thread(target=self._trabajar, daemon=True).start()
+        threading.Thread(target=self._reenviar, daemon=True).start()
         if self.dueno:
             self.enviar("🟢 Jarvis en línea.")
         else:

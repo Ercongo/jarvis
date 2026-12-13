@@ -574,9 +574,23 @@ class Nexus:
         self._guardar()
 
     def _ia(self, sistema: str, usuario: str, json_: bool = True, max_tokens: int = 1500):
-        t = self.cerebro.chat([{"role": "system", "content": sistema}, {"role": "user", "content": usuario}],
-                              formato_json=json_, max_tokens=max_tokens, temperatura=0.8, timeout=90)
-        return _json_de(t) if json_ else t.strip()
+        """13/12/2026: 4 noches sin fotos por «la IA no ha devuelto JSON» (el modelo razonador gastaba los tokens
+        pensando y cortaba la respuesta). Si no llega JSON, se repite con más margen y menos temperatura."""
+        if not json_:
+            t = self.cerebro.chat([{"role": "system", "content": sistema}, {"role": "user", "content": usuario}],
+                                  formato_json=False, max_tokens=max_tokens, temperatura=0.8, timeout=90)
+            return t.strip()
+        fallo: Exception = ValueError("la IA no ha devuelto JSON")
+        for intento, (mult, temp) in enumerate(((1, 0.8), (2.5, 0.6), (3, 0.4))):
+            extra = "" if not intento else ("\n\nIMPORTANTE: responde SOLO con el objeto JSON completo y cerrado, "
+                                            "sin explicaciones ni texto alrededor.")
+            t = self.cerebro.chat([{"role": "system", "content": sistema}, {"role": "user", "content": usuario + extra}],
+                                  formato_json=True, max_tokens=int(max_tokens * mult), temperatura=temp, timeout=120)
+            try:
+                return _json_de(t)
+            except ValueError as ex:                       # (json.JSONDecodeError también es ValueError)
+                fallo = ex
+        raise fallo
 
     def _en_hilo(self, nombre: str, trabajo: Callable[[], str]) -> None:
         def h():
@@ -1682,11 +1696,39 @@ class Nexus:
                       rf"calor|luz|cielo|lluvia|vibe|vibes|mood|aire|paseo|look) de ({otros})\b",
                       lambda m: f"{m.group(1)} de {hoy}", texto or "")
 
+    def _de_temporada(self, f: dict) -> bool:
+        """13/12/2026: salían fotos de tirantes o de playa en diciembre. ¿Encaja la foto con la época y el tiempo
+        de hoy en Sevilla?"""
+        import datetime as _dt
+        hoy = _dt.date.today()
+        m = hoy.month
+        txt = " ".join(str(f.get(k) or "") for k in ("escena", "descripcion", "momento", "prompt", "archivo")).lower()
+        verano = r"piscina|playa|bikini|ba[ñn]ador|verano|pool|beach|swim|resort|sunbath|tirantes|tank top|shorts|" \
+                 r"pantal[oó]n corto|sandalia|crop top|sundress|summer|top deportivo|sports bra|sin mangas|sleeveless|" \
+                 r"chanclas|flip.?flop|helado|ice cream"
+        invierno = r"abrigo|bufanda|coat|scarf|jersey|sweater|gorro|guantes|beanie|gloves|nieve|snow|chimenea|fireplace"
+        navidad = r"navidad|navide|christmas|xmas|belén|belen|reyes magos|papá noel|santa claus"
+        if m in (10, 11, 12, 1, 2, 3) and re.search(verano, txt):
+            return False
+        if m in (5, 6, 7, 8, 9) and re.search(invierno, txt):
+            return False
+        if not (m == 12 or (m == 1 and hoy.day <= 6)) and re.search(navidad, txt):
+            return False
+        clase = self.temporada().get("clase", "")
+        if f.get("clima") in ("lluvia", "tormenta") and clase not in ("lluvia", "tormenta"):
+            return False                                    # paraguas con sol, no
+        if clase in ("lluvia", "tormenta") and f.get("clima") == "sol" and re.search(
+                r"street|park|bridge|plaza|outdoor|calle|parque|puente|terraza|terrace", txt):
+            return False                                    # calle soleada un día de lluvia, tampoco
+        return True
+
     def _foto_mezcla(self, usadas: set) -> dict | None:
-        """Una foto según la mezcla (verde/ámbar/roja), sin repetir las de los últimos días."""
+        """Una foto según la mezcla (verde/ámbar/roja), sin repetir las de los últimos días, y de esta época."""
         mezcla = self.e.get("mezcla") or MEZCLA
         recientes = set(self.e.get("fotos_usadas", [])[-25:]) | usadas
         todas, _ = self._material(("publica", "revisar", "no"))
+        de_ahora = [f for f in todas if self._de_temporada(f)]
+        todas = de_ahora or todas
         cats = [k for k in mezcla if mezcla[k] > 0]
         if not cats or not todas:
             return None
@@ -1700,14 +1742,93 @@ class Nexus:
             self.e["fotos_usadas"] = (self.e.get("fotos_usadas", []) + [f["archivo"]])[-200:]
             return f
         primera = random.choices(cats, weights=[mezcla[k] for k in cats])[0]
+        hace45 = (_dt.date.today() - _dt.timedelta(days=45)).isoformat()
         for cat in [primera] + [k for k in cats if k != primera]:
             libres = [f for f in todas if f.get("apta") == cat and f["archivo"] not in recientes]
+            nuevas = [f for f in libres if max(f.get("nueva", ""), f.get("fecha", "")) >= hace45]
+            libres = nuevas or libres                       # mejor de este mes y medio que de agosto
             if libres:
                 f = random.choice(libres)
                 usadas.add(f["archivo"])
                 self.e["fotos_usadas"] = (self.e.get("fotos_usadas", []) + [f["archivo"]])[-200:]
                 return f
         return random.choice(todas)
+
+    HORAS_HISTORIA = ("09:40", "14:10", "19:25", "22:20")   # 13/12/2026: las horas con más gente mirando historias
+
+    def _historias_del_dia(self, cola: list, hoy: str, desde: str, usadas: set) -> list[dict]:
+        """13/12/2026 (Dani: «más historias, en las horas de más visitas»): 4 historias al día en Instagram y en la
+        página de Facebook, cada una con otra foto suya de esta época (y alguna vez el vídeo con movimiento de ayer).
+        Las historias duran 24 h y no le quitan alcance al feed, así que van ya aprobadas (sin preguntar)."""
+        import datetime as _dt
+        hechas = {(c.get("hora") or "")[:2] for c in cola if c.get("tipo") == "historia" and c.get("dia") == hoy
+                  and c.get("origen") != "eco"}
+        ayer = (_dt.date.today() - _dt.timedelta(days=1)).isoformat()
+        mov = [c for c in self.e.get("cola", []) if c.get("origen") == "movimiento" and c.get("estado") == "publicado"
+               and c.get("dia", "") >= ayer and (NX / c.get("archivo", "")).exists()]
+        out, clip_usado = [], False
+        for hora in self.HORAS_HISTORIA:
+            if hora < desde or hora[:2] in hechas:
+                continue
+            h = None
+            if mov and not clip_usado and random.random() < 0.5:
+                h, clip_usado = {"archivo": "", "rel": mov[-1]["archivo"]}, True
+            for _ in range(4):                              # solo fotos aptas para publicar
+                if h:
+                    break
+                f = self._foto_mezcla(usadas)
+                if f and f.get("apta") == "publica":
+                    h = f
+            if not h:
+                continue
+            for red_h, desfase in (("instagram", 0), ("facebook", 2)):
+                m = min(int(hora[:2]) * 60 + int(hora[3:]) + desfase + random.randint(-6, 6), 1439)
+                out.append({"id": f"{hoy}-historia-{red_h[:2]}-{hora[:2]}-{int(time.time()) % 100000}", "dia": hoy,
+                            "red": red_h, "tipo": "historia", "plan_auto": True, "origen": "historia",
+                            "archivo": h.get("rel") or f"referencias/{h['archivo']}", "texto": "(historia: sin texto)",
+                            "hora": f"{m // 60:02d}:{m % 60:02d}", "estado": "pendiente",
+                            "aprob": {"lote": "historia", "estado": "aprobado", "t": time.time()}})
+        return out
+
+    def _historia_eco(self, c: dict) -> None:
+        """Lo que sale en el feed de Instagram se anuncia también en historias (IG y Facebook) 10 minutos después,
+        como hace cualquier creadora («post nuevo»). Ya estaba aprobado, así que no se vuelve a preguntar."""
+        hoy = time.strftime("%Y-%m-%d")
+        if c.get("tipo") == "video":                       # historia de vídeo: máximo 60 s
+            try:
+                import subprocess
+                dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of",
+                                            "csv=p=0", str(NX / c["archivo"])], capture_output=True, text=True,
+                                           timeout=30).stdout.strip() or 999)
+            except Exception:
+                dur = 999
+            if dur > 59:
+                return
+        if sum(1 for x in self.e.get("cola", []) if x.get("tipo") == "historia" and x.get("dia") == hoy) >= 16:
+            return                                          # tope: 8 historias por red y día
+        t = time.time() + 600
+        for red_h, desfase in (("instagram", 0), ("facebook", 2)):
+            self.e.setdefault("cola", []).append({
+                "id": f"{hoy}-eco-{red_h[:2]}-{int(time.time()) % 100000}", "dia": hoy, "red": red_h,
+                "tipo": "historia", "origen": "eco", "archivo": c["archivo"], "texto": "(historia: sin texto)",
+                "hora": time.strftime("%H:%M", time.localtime(t + desfase * 60)), "estado": "pendiente",
+                "aprob": {"lote": "eco", "estado": "aprobado", "t": time.time()}})
+        self._guardar()
+
+    def _contexto_textos(self) -> str:
+        """13/12/2026: los textos salían «muy random». Cómo escribe de verdad una chica sevillana en redes hoy."""
+        tend = ["#" + t["tag"] for t in (self.e.get("hashtags_tendencia") or {}).get("tags", [])][:10]
+        tend_txt = (" Temas que se mueven hoy en TikTok España (úsalos solo si pegan con la foto): "
+                    + ", ".join(str(x) for x in tend[:10]) + ".") if tend else ""
+        return ("CÓMO ESCRIBE: como una chica de 24 años de Sevilla en sus redes, no como una marca. Habla de lo que "
+                "ha hecho hoy de verdad y de lo que se ve en la foto, con un detalle concreto (el sitio, la luz, el frío, "
+                "las luces de Navidad si es diciembre, el puente o el finde si toca). Frases cortas, a veces sin "
+                "mayúscula inicial, como mucho un emoji, alguna expresión andaluza suave (illo, qué arte, mi arma) muy de "
+                "vez en cuando. Lo que mejor le ha funcionado (sus estadísticas): preguntas CONCRETAS sobre videojuegos o "
+                "algo de la foto («¿cuál es vuestro juego de mundo abierto favorito?»): úsalas en una de cada tres "
+                "publicaciones, no en todas. Prohibido: frases de autoayuda o motivación, «vibes» y «mood» de relleno, "
+                "preguntas genéricas (¿y vosotros qué?, ¿cuál es vuestro plan?), repetir «bajo el sol sevillano», "
+                "hablar del tiempo si la foto no lo enseña, inventar planes que no salen en la foto." + tend_txt)
 
     def plan_del_dia(self, forzar: bool = False, solo_ella: bool = False) -> str:
         """Lo que se publica hoy en cada red: textos ya humanizados, foto o vídeo, y la hora buena."""
@@ -1733,7 +1854,8 @@ class Nexus:
         d = self._ia("Eres community manager de una creadora de contenido española. Devuelve SOLO JSON.",
                      f"Creadora: {self.e['id'].get('nombre')}. {b.get('resumen', BASE)} Tono: {b.get('tono', '')}. "
                      f"Regla: {TRANSPARENCIA} {self.resumen_rendimiento(para_ia=True)} "
-                     f"Hoy es {time.strftime('%A %d de %B')}. Escribe las publicaciones de hoy, "
+                     f"Hoy es {time.strftime('%A %d de %B de %Y')}. Contexto real de hoy en Sevilla: "
+                     f"{self.temporada()['es']} {self._contexto_textos()} Escribe las publicaciones de hoy, "
                      f"cada una sobre su foto: x (foto: {desc['x']}; post de máx 260 caracteres), instagram (foto: "
                      f"{desc['instagram']}; caption 1-3 frases + 5 hashtags), facebook (foto: {desc['facebook']}; post "
                      f"corto), pinterest (foto: {desc['pinterest']}; titulo máx 90 y descripcion máx 400 con palabras "
@@ -1765,20 +1887,8 @@ class Nexus:
             if k == "pinterest":
                 item["titulo"] = self._humano(d.get("pinterest_titulo", ""), "post", tono, 90)
             cola.append(item)
-        if "instagram" not in ya and not any(c.get("tipo") == "historia" and c.get("dia") == hoy for c in cola):
-            h = self._foto_mezcla(usadas)                      # y una historia de Instagram con otra foto suya
-            import datetime as _dt                             # (algunos días, el vídeo con movimiento de ayer)
-            ayer = (_dt.date.today() - _dt.timedelta(days=1)).isoformat()
-            mov = [c for c in self.e.get("cola", []) if c.get("origen") == "movimiento" and c.get("estado") == "publicado"
-                   and c.get("dia", "") >= ayer and (NX / c.get("archivo", "")).exists()]
-            if mov and random.random() < 0.5:
-                h = {"archivo": "", "rel": mov[-1]["archivo"]}
-            if h:
-                hora_h = max("13:30", minimo) if forzar else "13:30"
-                cola.append({"id": f"{hoy}-historia-{int(time.time()) % 100000}", "dia": hoy, "red": "instagram",
-                             "tipo": "historia", "plan_auto": int(time.strftime("%H")) >= 10,
-                             "archivo": h.get("rel") or f"referencias/{h['archivo']}", "texto": "(historia: sin texto)",
-                             "hora": hora_h, "estado": "pendiente"})
+        if "instagram" not in ya:
+            cola += self._historias_del_dia(cola, hoy, minimo if forzar else "00:00", usadas)
         car = self._carrusel_semanal(cola, hoy, minimo if forzar else "12:30")
         if car:
             cola.append(car)
@@ -2006,7 +2116,15 @@ class Nexus:
                          + (f"MENSAJE PRIVADO de {c['autor']} (conversación previa: {c.get('hilo') or 'ninguna'}): "
                             f"«{c['texto'][:500]}». Contesta como en un chat: cercana, breve (máx. 25 palabras), sin "
                             "invitar a seguir hablando en privado. " if privado else
-                            f"Comentario de {c['autor']}: «{c['texto'][:500]}». ") +
+                            f"Publicación donde comenta: «{c.get('video', '')[:300]}». Comentario de {c['autor']}: "
+                            f"«{c['texto'][:500]}». ") +
+                         f"Hoy: {time.strftime('%A %d de %B')}, {self.temporada()['es'][:200]} "
+                         "CÓMO CONTESTA: como una persona real desde el móvil, no como una marca: responde a lo que dice "
+                         "esa persona en concreto (si nombra algo de la foto, habla de eso), en minúsculas a menudo, sin "
+                         "repetir siempre «gracias», sin signos de exclamación en cada frase, como mucho un emoji. "
+                         "Ejemplos del tono: «jajaja es que el abrigo no me lo quito ni para dormir», «el de triana, el "
+                         "de siempre 🫶», «uff ese juego me tiene enganchadísima». Nada de «¡Gracias por tu comentario!», "
+                         "«¡Qué bonito mensaje!» ni de preguntas para alargar la conversación. " +
                          "clase: \"simple\" si es solo emojis, un piropo, un saludo o ánimo (sin preguntas ni "
                          "peticiones); \"pregunta\" si pregunta algo; \"otro\" para todo lo demás. La respuesta, "
                          "corta y natural (máximo 15 palabras para las simples). JSON: {\"responder\": true/false, "
@@ -2176,8 +2294,29 @@ class Nexus:
         if c.get("tipo") == "video" and "video" in c:
             self.e["videos"][c["video"]].setdefault("publicado", {})[c["red"]] = c["url"] or "sí"
         self._guardar()
+        if c["red"] == "instagram" and c.get("tipo") in ("foto", "video", "carrusel") and not c.get("prueba"):
+            self._a_threads(c, ruta)
+            if time.strftime("%H:%M") < "23:40":
+                self._historia_eco(c)
         self._diario("publicado", f"Publicado en {REDES[c['red']]['nombre']}: {c['texto'][:120]}",
                      ruta=str(ruta), url=c.get("url", ""))
+
+    def _a_threads(self, c: dict, ruta: Path) -> None:
+        """13/12/2026: lo que sale en Instagram sale también en Threads (por Buffer), con el mismo texto."""
+        if "threads" in set(self.e.get("redes_pausadas", ["x"])):
+            return
+        try:
+            from nexus_publicar import por_buffer
+            if not por_buffer("threads"):
+                return
+            import nexus_buffer
+            r = nexus_buffer.publicar("threads", c.get("tipo", "foto"), ruta, c.get("texto", ""), c.get("titulo", ""),
+                                      [NX / x for x in c.get("extra", [])] if c.get("tipo") == "carrusel" else None)
+            c["threads"] = r.get("id", "sí")
+            self._guardar()
+            self.log(f"nexus: también en Threads ({Path(ruta).name})")
+        except Exception as ex:
+            self.log(f"nexus: Threads: {ex}"[:200])
 
     # ---------------------------------------------------------------- aprobación por Telegram (Aprobar / Corregir)
     @staticmethod
@@ -2879,6 +3018,14 @@ class Nexus:
             self.log(f"nexus: fotos Kaggle: {ex!r}"[:300])
 
     def _idea_franja(self, franja: str) -> dict:
+        """Envoltura: una idea que falla (sin JSON, sin cupo) no tumba el lote de fotos entero: devuelve {}."""
+        try:
+            return self._idea_franja_ia(franja)
+        except Exception as ex:
+            self.log(f"nexus: idea de foto ({franja}): {ex!r}"[:200])
+            return {}
+
+    def _idea_franja_ia(self, franja: str) -> dict:
         """La IA escribe su propio prompt para una foto de esa franja: momento, peinado, ropa, postura y sitio distintos
         de los últimos días, hiperrealista. {instruccion_en, escena, peinado, momento_es} o {}."""
         fr = FRANJAS[franja]
@@ -3137,6 +3284,25 @@ class Nexus:
                 item["extra"] = [str(self.foto_para_red(REF / x["archivo"], k).relative_to(NX)) for x in hermanas]
             if k == "pinterest":
                 item["titulo"] = self._humano(d.get("pinterest_titulo", ""), "post", tono, 90)
+            self.e.setdefault("cola", []).append(item)
+            n += 1
+        try:                                                # 13/12/2026: TikTok también reparte fotos (modo foto)
+            from nexus_publicar import por_buffer
+            tt = franja == "tarde" and por_buffer("tiktok") and "tiktok" not in pausadas
+        except Exception:
+            tt = False
+        if tt:
+            hk = time.strftime("%H:%M", time.localtime(time.mktime(time.strptime(f"{hoy} {hora}", "%Y-%m-%d %H:%M"))
+                                                        + 25 * 60))
+            item = {"id": f"{hoy}-{franja[:3]}-tiktok-{int(time.time()) % 100000}", "dia": hoy, "red": "tiktok",
+                    "tipo": "carrusel" if hermanas else "foto", "plan_auto": True, "franja": franja,
+                    "archivo": str(self.foto_para_red(REF / f["archivo"], "instagram").relative_to(NX)),
+                    "texto": self._humano(d["instagram"], "caption", tono, 300),
+                    "titulo": self._humano(d.get("pinterest_titulo", ""), "post", tono, 80), "hora": hk,
+                    "estado": "pendiente"}
+            if hermanas:
+                item["extra"] = [str(self.foto_para_red(REF / x["archivo"], "instagram").relative_to(NX))
+                                 for x in hermanas]
             self.e.setdefault("cola", []).append(item)
             n += 1
         self.e["fotos_usadas"] = (self.e.get("fotos_usadas", []) + [f["archivo"]] + [x["archivo"] for x in hermanas])[-200:]
@@ -3788,6 +3954,12 @@ class Nexus:
             f["puntos"] = (f.get("reach") or 0) + 3 * (f.get("saved") or 0) + 3 * (f.get("shares") or 0) \
                 + 2 * (f.get("comentarios") or 0) + (f.get("me_gusta") or 0)
         self.e["rendimiento"] = filas
+        try:                                               # 13/12/2026: también TikTok, Pinterest y Threads (Buffer)
+            import nexus_buffer
+            if nexus_buffer.tiene_clave():
+                self.e["rendimiento_buffer"] = nexus_buffer.metricas()
+        except Exception as ex:
+            self.log(f"nexus: estadísticas de Buffer: {ex!r}"[:200])
         self._guardar()
         return self.resumen_rendimiento()
 
@@ -4028,9 +4200,28 @@ class Nexus:
     def resumen_rendimiento(self, para_ia: bool = False) -> str:
         filas = [f for f in self.e.get("rendimiento", []) if f.get("reach") is not None]
         if para_ia:                                         # todo lo que escribe la IA sabe la época y el tiempo
-            return (self._resumen_rendimiento(filas, True) + self._tags_tendencia()
+            return (self._resumen_rendimiento(filas, True) + self._resumen_buffer(True) + self._tags_tendencia()
                     + " Época y tiempo de hoy (que encaje lo que escribas): " + self.temporada()["es"])
-        return self._resumen_rendimiento(filas, False)
+        return self._resumen_rendimiento(filas, False) + self._resumen_buffer(False)
+
+    def _resumen_buffer(self, para_ia: bool) -> str:
+        """Lo mejor y lo peor de cada red que va por Buffer, cuando ya hay 3 publicaciones o más con datos."""
+        nombres = {"tiktok": "TikTok", "pinterest": "Pinterest", "threads": "Threads"}
+        partes = []
+        for red, nom in nombres.items():
+            fs = [f for f in self.e.get("rendimiento_buffer", []) if f.get("red") == red and f.get("metricas")]
+            if len(fs) < 3:
+                continue
+            fs.sort(key=lambda f: -f["puntos"])
+            vistas = lambda f: int(f["metricas"].get("views") or f["metricas"].get("impressions") or 0)
+            if para_ia:
+                partes.append(f" En {nom} lo que mejor va: " + " | ".join(f"«{f['texto'][:60]}»" for f in fs[:2])
+                              + f"; lo que menos: «{fs[-1]['texto'][:50]}».")
+            else:
+                media = sum(vistas(f) for f in fs) // len(fs)
+                partes.append(f" En {nom} ({len(fs)} publicaciones, {media} vistas de media) lo que mejor va: "
+                              f"«{fs[0]['texto'][:50]}» ({vistas(fs[0])} vistas).")
+        return "".join(partes)
 
     def _resumen_rendimiento(self, filas: list, para_ia: bool) -> str:
         if len(filas) < 3:
@@ -4638,7 +4829,7 @@ class Nexus:
     def clips_sky_prueba(self, cuantos: int = 3) -> str:
         """SkyReels V2 (Diffusion Forcing 1.3B, en Wan2GP): clips más largos (~10 s) desde una foto del LoRA. Prueba
         controlada igual que la de Wan: control de cara y objetos y a Dani para que decida."""
-        return self.clips_lora_prueba(cuantos, modelo="sky")
+        return self.clips_lora_prueba(min(cuantos, 2), modelo="sky")        # ~45 min por clip en la T4
 
     def clips_lora_prueba(self, cuantos: int = 4, modelo: str = "wan") -> str:
         """1/12/2026, prueba controlada: animar fotos del LoRA (primeros planos limpios, sin manos ni objetos, que es
@@ -4666,7 +4857,7 @@ class Nexus:
         for i, f in enumerate(random.sample(cand, min(cuantos, len(cand)))):
             trabajos.append({"nombre": f"{'s' if modelo == 'sky' else 'p'}{i + 1}", "foto": str(REF / f["archivo"]),
                              "archivo": f["archivo"], "modelo": modelo,
-                             **({"fotogramas": 157} if modelo == "sky" else {}),
+                             **({"fotogramas": 97} if modelo == "sky" else {}),
                              "escena": f.get("escena", ""), "apta": "revisar",
                              "prompt": suaves[i % len(suaves)] + ". Photorealistic, no new objects, no hands in "
                                        "frame, same face."})
@@ -4678,7 +4869,7 @@ class Nexus:
                             "prueba_lora": True, "trabajos": trabajos}
         self._guardar()
         if modelo == "sky":
-            return (f"Prueba de SkyReels lanzada en Kaggle: {len(trabajos)} clips de ~10 s animando fotos del LoRA con "
+            return (f"Prueba de SkyReels lanzada en Kaggle: {len(trabajos)} clips de ~6 s animando fotos del LoRA con "
                     "movimientos suaves. Pasan el control de cara y objetos y te mando los buenos para que decidas.")
         return (f"Prueba lanzada en Kaggle: {len(trabajos)} clips de 5 s animando fotos del LoRA con movimientos muy "
                 "suaves. Pasan el control de cara y objetos y te mando los que salgan bien para que decidas.")
@@ -4890,6 +5081,15 @@ class Nexus:
                                                                        ("momento", "escena", "prompt", "archivo")))]
         verticales = [r for r in cand if self._vertical(REF / r["archivo"])]   # a pantalla completa, sin recuadro
         cand = verticales                                  # 21/11: nunca fotos apaisadas (salían en recuadro)
+        if len(cand) < 4 and not ranking:                  # 13/12/2026: 5 días sin reels por esto; se amplía la búsqueda
+            desde45 = (datetime.date.today() - datetime.timedelta(days=45)).isoformat()
+            poco = set(self.e.get("reel_usadas", [])[-20:])
+            extra = [r for r in self._indice(REF) if r.get("apta") == "publica" and not r.get("cosplay")
+                     and self._revisada(r) and max(r.get("nueva", ""), r.get("fecha", "")) >= desde45
+                     and (REF / r["archivo"]).exists() and r["archivo"] not in poco
+                     and self._lado_menor(REF / r["archivo"]) >= 700 and self._vertical(REF / r["archivo"])
+                     and self._de_temporada(r)]
+            cand = list({r["archivo"]: r for r in cand + extra}.values())
         if len(cand) < 4:
             return "No tengo 4 fotos suyas nuevas y revisadas para el reel; lo intento cuando haya más."
         elegidas = random.sample(cand, min(5, len(cand)))
@@ -4942,8 +5142,11 @@ class Nexus:
                          "cuente con naturalidad, como lo diría ella, SOLO lo que se ve en ESA foto (el sitio, lo que hace, la "
                          "hora); frase con verbo, no una lista de palabras (bien: «Mi café de media mañana»; mal: «Top "
                          "marrón, cabello rojo»); no digas noche si es de día; nada que no salga en la "
-                         "foto: ni animales, ni videojuegos o series si no se ven, ni otras personas. JSON: {\"titulo\": "
-                         "\"2-4 palabras\", \"lineas\": [exactamente " + str(len(elegidas)) + " frases, en el orden de "
+                         "foto: ni animales, ni videojuegos o series si no se ven, ni otras personas. El título sale en "
+                         "pantalla el primer segundo: es el GANCHO que hace que no pasen de largo (curiosidad o algo "
+                         "con lo que identificarse, p. ej. «POV: domingo de frío en Sevilla», «lo que nadie ve de mi "
+                         "día»), nunca «Mi día» a secas. JSON: {\"titulo\": "
+                         "\"gancho de 3-7 palabras\", \"lineas\": [exactamente " + str(len(elegidas)) + " frases, en el orden de "
                          "las fotos], \"cta\": \"frase final corta, 3-5 palabras, que invite a seguirla o comentar\", "
                          "\"caption\": \"1-2 frases\", \"hashtags\": [5]}", max_tokens=500) or {}
             lineas = [str(x).strip().rstrip(".") for x in (d.get("lineas") or [])][:len(elegidas)]
@@ -4960,9 +5163,10 @@ class Nexus:
         carpeta.mkdir(parents=True, exist_ok=True)
         try:
             r = api("/videos", {"fotos": [str(REF / x["archivo"]) for x in elegidas], "texto": "\n".join(lineas),
-                                "titulo": (d.get("titulo") or "")[:40] if ranking else None, "formatos": ["9:16"], "audio": "musica",
+                                "titulo": (d.get("titulo") or "")[:48] or None, "formatos": ["9:16"], "audio": "musica",
                                 "musica": musica, "movimiento": "3d", "ambiente": "auto", "bucle": True,
-                                "cta": (d.get("cta") or "")[:40] or None, "estilo_texto": "sombra", "seg_por_foto": 3.6,
+                                "cta": (d.get("cta") or "")[:40] or None, "estilo_texto": "sombra",
+                                "seg_por_foto": 3.6 if ranking else 2.8,   # 13/12: más ritmo = más vídeo visto entero
                                 "salida": str(carpeta), "nombre": "reel"})
         except Exception as ex:
             return f"FotoVideo ha fallado: {str(ex)[:160]}"
@@ -5050,15 +5254,35 @@ class Nexus:
                 continue
             if rr.get("ok") and rr.get("videos"):
                 hechos_ok += 1
-                self._pulir_sonido(Path(rr["videos"][0]))
-                if getattr(self, "tg", None):
+                ruta_clip = self._pulir_sonido(Path(rr["videos"][0]))
+                if self._tiktok_api():
+                    # 10/12/2026: con TikTok conectado, cada clip va a la cola de TikTok (un día distinto, a las 13:15):
+                    # a su hora se sube a la bandeja de Asuka y Athena manda el texto por Telegram
+                    import datetime as _dt
+                    dia_c = (_dt.date.today() + _dt.timedelta(days=k)).isoformat()
+                    self.e.setdefault("cola", []).append(
+                        {"id": f"ttc{int(time.time()) % 100000}-{k}", "dia": dia_c, "red": "tiktok", "tipo": "video",
+                         "origen": "cancion_tiktok", "archivo": str(Path(ruta_clip).relative_to(NX)),
+                         "texto": texto, "titulo": c.get("titulo", "")[:90], "hora": "13:15", "estado": "pendiente"})
+                elif getattr(self, "tg", None):
                     self.tg.enviar_video(rr["videos"][0], f"🎵 TikTok {k + 1}/{n} — súbelo un día distinto. Texto:\n{texto}")
         if not hechos_ok:
             return f"FotoVideo no ha podido hacer los clips de «{c.get('titulo')}»."
         self.e.setdefault("tiktok_hechos", []).append(c["archivo"])
         self._guardar()
         self._diario("material", f"{hechos_ok} clips de TikTok de «{c.get('titulo')}» enviados a Dani", ruta=str(destino))
+        if self._tiktok_api():
+            return (f"{hechos_ok} clips de TikTok de «{c.get('titulo')}» listos: se suben a la bandeja de TikTok de Asuka "
+                    "uno al día a las 13:15 y te mando el texto de cada uno.")
         return f"{hechos_ok} clips de TikTok de «{c.get('titulo')}» listos y enviados por Telegram."
+
+    @staticmethod
+    def _tiktok_api() -> bool:
+        try:
+            import nexus_tiktok
+            return nexus_tiktok.conectado()
+        except Exception:
+            return False
 
     def _tiktok_rutina(self) -> None:
         """De 12 a 22 h, si hay una canción de personaje nueva, sus clips para TikTok (uno por canción y tanda)."""
