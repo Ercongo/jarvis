@@ -1710,6 +1710,8 @@ class Nexus:
         import datetime as _dt
         hoy = _dt.date.today()
         m = hoy.month
+        if f.get("cosplay"):                                # 14/12: regla de Dani, nada de personajes de anime
+            return False
         txt = " ".join(str(f.get(k) or "") for k in ("escena", "descripcion", "momento", "prompt", "archivo")).lower()
         verano = r"piscina|playa|bikini|ba[ñn]ador|verano|pool|beach|swim|resort|sunbath|tirantes|tank top|shorts|" \
                  r"pantal[oó]n corto|sandalia|crop top|sundress|summer|top deportivo|sports bra|sin mangas|sleeveless|" \
@@ -3345,6 +3347,16 @@ class Nexus:
         for viejo in [k for k in dias if k < hoy]:
             dias.pop(viejo)
         dia = dias.setdefault(hoy, {})
+        if not dia.get("historias") and hora >= 8:         # 14/12/2026: con el ritmo diario no corría plan_del_dia, y
+            dia["historias"] = True                         # las 4 historias del día no llegaban a programarse
+            try:
+                nuevas = self._historias_del_dia(self.e.setdefault("cola", []), hoy, ahora, set())
+                self.e["cola"].extend(nuevas)
+                if nuevas:
+                    self._diario("ajuste", f"{len(nuevas) // 2} historias programadas para hoy en IG y Facebook")
+            except Exception as ex:
+                self.log(f"nexus: historias del día: {ex!r}"[:200])
+            self._guardar()
         for franja, fr in FRANJAS.items():
             st = dia.setdefault(franja, {})
             if st.get("plan") or hora < fr["desde"]:
