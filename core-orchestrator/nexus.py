@@ -1512,6 +1512,24 @@ class Nexus:
             self._en_hilo("ranking", lambda: self.avisar("Asuka: " + self.reel_fotos(publicar=not prueba, ranking=True)))
             return Respuesta("Monto un ranking «Top 5» con sus fotos en 3D, texto en pantalla y una de sus canciones. "
                              "Te aviso.")
+        if re.search(r"\b(sonidos?|efectos de sonido|freesound|whoosh)\b", t):     # 17/12
+            import nexus_sonidos
+            if re.search(r"\b(quita|sin|apaga|desactiva)\b", t):
+                self.e["sfx"] = False
+                self._guardar()
+                return Respuesta("Quito los efectos de sonido de los reels.")
+            if re.search(r"\b(pon|activa|enciende)\b", t):
+                self.e["sfx"] = True
+                self._guardar()
+                return Respuesta("Vuelvo a poner los efectos de sonido en los reels.")
+            if re.search(r"\bprueba\b", t):
+                self._en_hilo("reel", lambda: "Asuka: " + self.reel_fotos(publicar=False)
+                              + " Sonidos: " + str(self.e.get("ultimo_sfx", "?")))
+                return Respuesta("Monto un reel de prueba con los efectos de sonido de Freesound y te lo mando.")
+            if re.search(r"\b(descarga|rellena|actualiza)\b", t):
+                self._en_hilo("sonidos", lambda: "Freesound: " + str(nexus_sonidos.rellenar_todo()))
+                return Respuesta("Descargo sonidos CC0 de Freesound para el banco de Asuka. Te aviso.")
+            return Respuesta(nexus_sonidos.estado_texto() + (" Activados." if self.e.get("sfx", True) else " Desactivados."))
         if re.search(r"\breels?\b.*\bfotos?\b|\bfotos?\b.*\breels?\b|\bfotovideo\b", t):
             prueba = "prueba" in t
             self._en_hilo("reel", lambda: self.avisar("Asuka: " + self.reel_fotos(publicar=not prueba)))
@@ -5314,6 +5332,16 @@ class Nexus:
         if not r.get("ok") or not r.get("videos"):
             return f"FotoVideo no ha hecho el reel: {r.get('error', '')[:160]}"
         ruta = Path(r["videos"][0])
+        if self.e.get("sfx", True):                     # 17/12: whoosh CC0 en los cortes + ambiente bajo (Freesound)
+            try:
+                import nexus_sonidos
+                dur = float(r.get("duracion_seg") or 0) or nexus_sonidos._duracion(ruta)
+                paso = dur / max(1, len(elegidas))
+                _, info = nexus_sonidos.sonorizar(ruta, [k * paso for k in range(1, len(elegidas))],
+                                                  "\n".join(lineas) + " " + (d.get("caption") or ""))
+                self.e["ultimo_sfx"] = f"{time.strftime('%d/%m %H:%M')} {info}"
+            except Exception:
+                pass
         if publicar:
             self.e["reel_usadas"] = (self.e.get("reel_usadas", []) + [x["archivo"] for x in elegidas])[-80:]
         tags = " ".join("#" + re.sub(r"\W", "", str(h).lstrip("#")) for h in (d.get("hashtags") or [])[:5])
@@ -6152,6 +6180,14 @@ class Nexus:
                        check=True, timeout=1800)
         for t in tmp + list(salida.parent.glob("_t*.txt")):
             t.unlink(missing_ok=True)
+        if self.e.get("sfx", True):                     # 17/12: whoosh CC0 en los cortes (Freesound)
+            try:
+                import nexus_sonidos
+                paso = total / max(1, len(clips))
+                nexus_sonidos.sonorizar(salida, [k * paso for k in range(1, len(clips))],
+                                        " ".join([gancho] + list(frases or [])))
+            except Exception:
+                pass
         return salida
 
     def _canciones_rutina(self) -> None:
