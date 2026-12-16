@@ -6166,7 +6166,8 @@ class Nexus:
         if ka.get("prueba_lora") and hechos:          # prueba del 1/12/2026: control y a Dani, sin publicar
             import nexus_calidad_video as qv
             refs = [REF / x for x in self.REFS_LYNX if (REF / x).exists()]
-            nuevos = [x for x in ind if x.get("archivo", "").startswith(f"kaggle-{time.strftime('%Y%m%d')}-p")]
+            # 16/12/2026: solo miraba «-p1…» (Wan); los de SkyReels («-s») y LTX («-l») se daban por malos sin revisar
+            nuevos = [x for x in ind if re.match(rf"kaggle-{time.strftime('%Y%m%d')}-[psl]\d", x.get("archivo", ""))]
             buenos = 0
             for x in nuevos:
                 rv = qv.revisar(CLIPS / x["archivo"], refs)
