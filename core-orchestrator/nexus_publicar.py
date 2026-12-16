@@ -346,8 +346,12 @@ def facebook_historia(ruta: Path) -> dict:
         ini = _http("POST", f"{GRAPH}/{m['page_id']}/video_stories?" + urllib.parse.urlencode(
             {"upload_phase": "start", "access_token": tok}))
         datos = ruta.read_bytes()
-        _http("POST", ini["upload_url"], datos, {"Authorization": f"OAuth {tok}", "file_size": str(len(datos))},
-              timeout=900)
+        # 16/12/2026: sin «offset» el servidor de subidas de Facebook cortaba la conexión (Broken pipe) en todas
+        r_sub = _http("POST", ini["upload_url"], datos, {"Authorization": f"OAuth {tok}", "offset": "0",
+                                                        "file_size": str(len(datos)),
+                                                        "Content-Type": "application/octet-stream"}, timeout=900)
+        if r_sub and r_sub.get("success") is False:
+            raise ErrorRed(f"Facebook no aceptó el vídeo de la historia: {str(r_sub)[:200]}")
         r = _http("POST", f"{GRAPH}/{m['page_id']}/video_stories?" + urllib.parse.urlencode(
             {"upload_phase": "finish", "video_id": ini["video_id"], "access_token": tok}))
     else:
