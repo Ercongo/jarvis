@@ -5943,6 +5943,13 @@ class Nexus:
             (buenos if r["ok"] else malos).append((r.get("parecido", 0), c, escenas[i] if i < len(escenas) else "", r))
         self.log(f"nexus: momento: {len(buenos)}/{len(clips)} planos pasan el control"
                  + ("; fuera: " + "; ".join(f"{c.stem}: {', '.join(r['motivos'])}" for _, c, _, r in malos) if malos else ""))
+        # 16/12/2026: si falla 3 veces seguidas (0-1 planos buenos), se apaga solo y la GPU de Kaggle va a las fotos
+        self.e["momento_fallos"] = 0 if len(buenos) >= 2 else self.e.get("momento_fallos", 0) + 1
+        if self.e["momento_fallos"] >= 3 and self.e.get("momento_auto", True):
+            self.e["momento_auto"] = False
+            self.avisar("Asuka: apago el vídeo diario con su cara (Lynx): 3 tandas seguidas sin planos buenos. Esa GPU "
+                        "de Kaggle va a las fotos. Para volver a probarlo: «nexus, haz un vídeo con su cara».")
+        self._guardar()
         if len(buenos) < 2:
             return ("el vídeo con su cara de hoy no sale: solo " + str(len(buenos)) + " plano(s) pasan el control ("
                     + "; ".join(", ".join(r["motivos"]) for *_, r in malos)[:300] + "). Mañana otro.")

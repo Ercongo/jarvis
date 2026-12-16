@@ -315,22 +315,16 @@ class Cerebro:
 
     # ---------- vista
     def ver_rotando(self, imagen_url: str, sistema: str, pregunta: str, max_tokens: int = 400) -> str:
-        """Como ver(), pero si el modelo de visión principal está sin cupo prueba los otros de Groq (cada uno tiene su
-        propio tope por minuto y por día): para trabajos largos de visión, como el control de realismo de las fotos."""
+        """Como ver(), para trabajos largos de visión (control de realismo de las fotos).
+        16/12/2026: en 3 días, 369 «control de realismo no disponible»: Groq se quedaba sin cupo de visión y la
+        reserva de OmniRoute se apagaba 30 min entera al primer fallo. Ahora va primero Gemini (gratis, ~2-5 s y
+        mucho más cupo diario), cada modelo descansa por separado (10 min) y Groq queda de reserva."""
         ultimo: Exception | None = None
-        for m in getattr(self, "modelos_vision", None) or [self.modelo_vision]:
-            if not m or self._pausa.get(m, 0) > time.time():
-                continue
-            try:
-                return self.ver(imagen_url, sistema, pregunta, max_tokens, modelo=m)
-            except SinConexion as e:
-                ultimo = e
-        # 6/12/2026: de reserva, la visión de OmniRoute (Gemini y demás, si su clave tiene cupo gratis). Si falla, se
-        # deja descansar 30 min para no gastar tiempo en cada foto.
-        # 7/12: con la clave gratis de Gemini van rápidos (~2 s) los «flash-lite»; los «flash» grandes tardan >60 s.
-        if self._pausa.get("omniroute-vista", 0) <= time.time():
+        if time.time() > self._sin_red_hasta:
             import omniroute
-            for m in ("gemini/gemini-3.5-flash-lite", "gemini/gemini-3.5-flash", "gemini/gemini-3.1-flash-lite"):
+            for m in ("gemini/gemini-3.5-flash-lite", "gemini/gemini-3.5-flash", "gemini/gemini-3.8-flash"):
+                if self._pausa.get(m, 0) > time.time():
+                    continue
                 try:
                     r = omniroute.OmniRoute(log=lambda *_: None)._peticion("/chat/completions", {
                         "model": m, "temperature": 0.2, "max_tokens": max_tokens,
@@ -342,8 +336,15 @@ class Cerebro:
                     if texto:
                         return re.sub(r"(?s)<think>.*?</think>", "", texto).strip()
                 except Exception as e:
-                    ultimo = ultimo or SinConexion(f"vista (OmniRoute {m}): {str(e)[:120]}")
-            self._pausa["omniroute-vista"] = time.time() + 1800
+                    self._pausa[m] = time.time() + 600
+                    ultimo = SinConexion(f"vista (OmniRoute {m}): {str(e)[:120]}")
+        for m in getattr(self, "modelos_vision", None) or [self.modelo_vision]:
+            if not m or self._pausa.get(m, 0) > time.time():
+                continue
+            try:
+                return self.ver(imagen_url, sistema, pregunta, max_tokens, modelo=m)
+            except SinConexion as e:
+                ultimo = e
         raise ultimo or SinConexion("vista no disponible")
 
     def ver(self, imagen_url: str, sistema: str, pregunta: str, max_tokens: int = 400, modelo: str | None = None) -> str:
