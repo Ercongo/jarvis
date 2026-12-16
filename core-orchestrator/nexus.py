@@ -3864,7 +3864,8 @@ class Nexus:
                     txt = self.clips_xbox()
                     if txt:
                         self.avisar(txt)
-                if (self._desde_foto() and int(time.strftime("%H")) >= 12 and self.e.get("clip_wan_dia") != hoy
+                if (self._desde_foto() and self.e.get("modelo_video") != "ltx" and int(time.strftime("%H")) >= 12
+                        and self.e.get("clip_wan_dia") != hoy
                         and self.e.get("id", {}).get("biblia") and not self._videos_de_sobra()
                         and time.time() - self.e.get("clip_wan_intento", 0) > 3 * 3600):
                     self.e["clip_wan_intento"] = time.time()   # un clip con movimiento al día; sin cupo, en 3 h
@@ -4837,6 +4838,8 @@ class Nexus:
         ka = self.e.get("kaggle") or {}
         if ka.get("estado") in ("lanzado", "running", "queued"):
             return "Ya hay un lote corriendo en Kaggle; te aviso cuando termine."
+        if self.e.get("modelo_video") == "ltx":
+            return self.clips_ltx()
         fotos, _ = self._material()
         usadas = set(self.e.get("fotos_animadas", []))
         buenas = [f for f in fotos if f["archivo"] not in usadas and self._luz(f["ruta"]) >= 90] or \
@@ -4866,6 +4869,48 @@ class Nexus:
         self._diario("material", f"Lote de {len(trabajos)} clips lanzado en la GPU de Kaggle")
         return (f"Lanzado en Kaggle un lote de {len(trabajos)} clips con movimiento (Wan 2.2, sin marca). Tarda entre "
                 "media hora y un par de horas; cuando acabe me los bajo y te aviso.")
+
+    OBJETOS_CLIP = (r"bag|bolso|handbag|backpack|mochila|phone|m[oó]vil|cup|taza|mug|coffee|caf[eé]|controller|mando|"
+                    r"gamepad|book|libro|glass|copa|vaso|bottle|botella|holding|sujeta|hands?\b|manos?\b|keyboard|"
+                    r"teclado|headphones|auriculares|umbrella|paraguas|food|comida|plate|plato|camera|c[aá]mara")
+
+    def clips_ltx(self, cuantos: int = 4) -> str:
+        """16/12/2026: vídeo habitual de Asuka con LTX-Video 0.9.8 destilado en Kaggle (Wan2GP): 4 clips de 5 s por noche
+        desde primeros planos del LoRA SIN objetos ni manos (lo que el vídeo estropea: tazas que flotan, bolsos que
+        cambian). Cada clip pasa el control de cara y objetos: los buenos se usan solos en vídeos e historias."""
+        import nexus_kaggle
+        if not self.kaggle_permite("clips", 0.7):
+            return "Poco cupo de Kaggle esta semana: los clips de LTX esperan al sábado."
+        usadas = set(self.e.get("fotos_animadas", []))
+        base = [x for x in self._indice(REF) if "LoRA" in str(x.get("origen", "")) and x.get("apta") == "publica"
+                and self._revisada(x) and (REF / x["archivo"]).exists() and x["archivo"] not in usadas
+                and self._de_temporada(x) and not re.search(self.OBJETOS_CLIP, str(x.get("escena", "")).lower())]
+        cerca = [x for x in base if x.get("encuadre") == "cerca"
+                 or re.search(r"close.?up|portrait|primer plano|retrato|headshot", str(x.get("escena", "")).lower())]
+        cand = cerca if len(cerca) >= 2 else base
+        if len(cand) < 2:
+            return "No hay fotos nuevas del LoRA en primer plano y sin objetos para animar; espero al próximo lote."
+        suaves = ["she slowly blinks and gives a soft natural smile, her hair moves slightly in a light breeze, the "
+                  "camera stays still", "very slow camera push-in toward her face, she breathes calmly and looks at "
+                  "the camera", "she turns her head slightly toward the camera and smiles, gentle breeze in her hair",
+                  "slow handheld camera drift to the side, she keeps looking at the camera with a calm smile",
+                  "she laughs softly and looks away for a second, then back at the camera"]
+        trabajos = []
+        for i, f in enumerate(random.sample(cand, min(cuantos, len(cand)))):
+            trabajos.append({"nombre": f"l{i + 1}", "foto": str(REF / f["archivo"]), "archivo": f["archivo"],
+                             "modelo": "ltx", "fotogramas": 121, "escena": f.get("escena", ""), "apta": "revisar",
+                             "prompt": suaves[i % len(suaves)] + ". Photorealistic, no new objects, no hands in "
+                                       "frame, same face, same clothes."})
+        try:
+            nexus_kaggle.lanzar(trabajos)
+        except Exception as ex:
+            return f"Kaggle no ha aceptado los clips de LTX: {str(ex)[:200]}"
+        self.e["kaggle"] = {"estado": "lanzado", "t": time.time(), "dia": time.strftime("%Y-%m-%d"), "ltx": True,
+                            "trabajos": trabajos}
+        self._guardar()
+        self._diario("material", f"{len(trabajos)} clips de LTX-Video lanzados en Kaggle")
+        return (f"{len(trabajos)} clips de 5 s con LTX-Video en marcha en Kaggle (primeros planos sin objetos). Los que "
+                "pasen el control de cara y objetos se usan solos en sus vídeos.")
 
     def clips_sky_prueba(self, cuantos: int = 3) -> str:
         """SkyReels V2 (Diffusion Forcing 1.3B, en Wan2GP): clips más largos (~10 s) desde una foto del LoRA. Prueba
@@ -4923,7 +4968,8 @@ class Nexus:
         """Vídeos animando una foto (Wan/LTX: los «edit»). Apagados el 15/11/2026: Dani vio tazas que flotan y se
         convierten en móviles, y objetos que desaparecen (el modelo no entiende lo que sujeta). Los vídeos de ella
         salen ahora de Lynx (escenas sin objetos en las manos) y de los reels en 3D de sus fotos."""
-        return bool(self.e.get("video_desde_foto", False))
+        # 16/12/2026: Dani elige LTX-Video (Kaggle) como generador habitual: primeros planos sin objetos y control
+        return bool(self.e.get("video_desde_foto", False)) or self.e.get("modelo_video") == "ltx"
 
     def _kaggle_rutina(self) -> None:
         """Una vez por semana lanza el lote; mientras corre, mira cada media hora y al acabar se baja los clips."""
@@ -6163,6 +6209,31 @@ class Nexus:
             hechos += 1
         if hechos:
             self._guardar_indice(CLIPS, ind)
+        if ka.get("ltx") and hechos:                  # 16/12/2026: LTX habitual: control y, si pasa, al material
+            import nexus_calidad_video as qv
+            refs = [REF / x for x in self.REFS_LYNX if (REF / x).exists()]
+            buenos, malos = 0, []
+            for x in ind:
+                if not re.match(rf"kaggle-{time.strftime('%Y%m%d')}-l\d", x.get("archivo", "")) or x.get("control"):
+                    continue
+                try:
+                    rv = qv.revisar(CLIPS / x["archivo"], refs)
+                except Exception as ex:
+                    rv = {"ok": False, "motivos": [f"control no disponible: {ex!r}"[:120]]}
+                x["control"] = rv
+                x["origen"] = "movimiento LTX-Video Kaggle (sin marca)"
+                x["apta"] = "publica" if rv.get("ok") else "descartada"
+                if rv.get("ok"):
+                    buenos += 1
+                else:
+                    malos += [m for m in rv.get("motivos", [])][:1]
+            self._guardar_indice(CLIPS, ind)
+            ka["ltx_buenos"] = buenos
+            ka.update(estado="hecho", fin=time.time(), clips=hechos)
+            self.anotar_kaggle("clips", ka.get("t", time.time()))
+            self._guardar()
+            return (f"LTX-Video: {buenos} de {hechos} clips pasan el control y van a sus vídeos"
+                    + (f"; fuera: {'; '.join(malos)}." if malos else "."))
         if ka.get("prueba_lora") and hechos:          # prueba del 1/12/2026: control y a Dani, sin publicar
             import nexus_calidad_video as qv
             refs = [REF / x for x in self.REFS_LYNX if (REF / x).exists()]
