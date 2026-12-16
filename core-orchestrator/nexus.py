@@ -259,6 +259,36 @@ SECCIONES = {0: "#LunesGamer: recomienda un juego que está jugando y por qué e
              2: "#MiércolesGeek: su opinión rápida sobre una saga (Star Wars, Tolkien, Dragon Ball o Juego de Tronos)",
              4: "#ViernesDePlan: qué va a hacer el finde en Sevilla",
              6: "#DomingoDeManta: la serie, peli o anime que se está viendo"}
+# 16/12/2026: estilos de foto que pidió Dani (adaptados a Sevilla, a la época y a las normas de las redes: atractiva y
+# con estilo, nunca sexual ni en ropa interior, que IG y TikTok dejan de recomendar). Sin «8k», «masterpiece»,
+# «ArtStation» ni «Unreal Engine»: hacen la piel de plástico, que es justo lo que el control de realismo rechaza.
+ESTILOS_DANI = {
+    "glamour urbano nocturno": {
+        "franjas": ("tarde", "noche"),
+        "es": "glamour urbano de noche, audaz y elegante: actitud segura e intensa, chaqueta de cuero abierta o vestido "
+              "ajustado rojo o negro; callejón o calle de Sevilla de noche con luces de neón desenfocadas (bokeh) "
+              "magenta y cian; contraluz cinematográfico que marca su silueta; estilo editorial de revista",
+        "en": "Urban night glamour editorial: confident, intense, magnetic attitude; Seville side street at night with "
+              "out-of-focus magenta and cyan neon bokeh; cinematic backlight rim light outlining her silhouette; shot "
+              "on an 85mm lens at f/1.4, tack-sharp focus on the eyes, shallow depth of field."},
+    "fitness empoderado": {
+        "franjas": ("mañana", "mediodía", "tarde"),
+        "es": "fitness empoderado: ropa deportiva, pose fuerte y segura mirando a cámara con intensidad, gimnasio o "
+              "estudio oscuro con luz de borde dorada y ámbar, brillo ligero de sudor real, alto contraste",
+        "en": "Empowered fitness editorial: athletic sportswear, strong confident pose, intense eye contact with the "
+              "camera; dark gym or studio with dramatic golden amber rim light, a light natural sheen of sweat on the "
+              "skin, high contrast, volumetric light; shot on a 35mm lens at f/2.8."},
+    "lujo relajado": {
+        "franjas": ("tarde", "noche"),
+        "es": "lujo relajado y sofisticado en su casa: recostada en un sofá de terciopelo con ropa de casa de diseño o "
+              "una bata de seda sobre un pijama elegante (nunca lencería), luz cálida de atardecer entrando por la "
+              "ventana con sombras suaves, colores cálidos y ricos, estilo editorial de moda",
+        "en": "Relaxed luxury fashion editorial at home: she reclines on a velvet sofa in designer loungewear or a silk "
+              "robe over elegant pyjamas, fully covered; soft warm sunset light through a window casting gentle "
+              "shadows; rich warm colours, natural sheen on the skin, voluminous textured hair; shot on an 85mm lens."},
+}
+PALABRAS_REALISMO = ("realistic skin texture with visible pores, subsurface scattering, fabric texture, shallow depth "
+                     "of field, natural bokeh, cinematic lighting")
 HORAS_VIDEO = ["12:15", "18:15", "18:45"]       # sin pisar las 4 fotos (9-10, 13:30-14:30, 19:30-21, 22-23)
 HORAS_REEL = ["17:30", "22:45"]                  # 2 reels al día (2/12/2026: los reels llegan a 4 veces más gente;
                                                  # su mejor hora medida son las 23:00)
@@ -3055,6 +3085,15 @@ class Nexus:
         # 13/12/2026: pilares de contenido (40 % personalidad y día a día, 30 % gaming y cultura geek, 20 % moda con
         # su estética dark, 10 % gimnasio y moto) para que el perfil tenga una identidad reconocible
         pilar = random.choices(list(PILARES), weights=list(PILARES.values()))[0]
+        # 16/12/2026: 4 de cada 10 fotos con uno de los estilos de Dani que encaje con la franja (fitness si toca gym)
+        estilos = [k for k, v in ESTILOS_DANI.items() if franja in v["franjas"]]
+        estilo = None
+        if "gimnasio" in pilar and franja in ESTILOS_DANI["fitness empoderado"]["franjas"] and random.random() < 0.7:
+            estilo = "fitness empoderado"
+        elif estilos and random.random() < 0.4:
+            estilo = random.choice([k for k in estilos if k != "fitness empoderado"] or estilos)
+        estilo_txt = (f"ESTILO VISUAL DE ESTA FOTO (lo pidió Dani; adáptalo a Sevilla, a la época y al encuadre): "
+                      f"{ESTILOS_DANI[estilo]['es']}. " if estilo else "")
         encuadre = ("ENCUADRE OBLIGATORIO: primer plano medio (del pecho hacia arriba), las manos FUERA de cuadro y nada "
                     "en las manos (ni mando, ni móvil, ni taza): la foto va de su cara, su pelo, su ropa, el sitio y la "
                     "luz. El «momento_es» no menciona objetos en las manos. " if cerca else
@@ -3062,7 +3101,7 @@ class Nexus:
                     "asa de la mochila; como mucho UN objeto sencillo. Di qué hace con cada mano. ")
         d = self._ia("Eres directora de fotografía de una influencer española en Instagram. Devuelve SOLO JSON.",
                      f"Creadora: {BASE} {ESTILO} {self.resumen_rendimiento(para_ia=True)} Formatos que funcionan ahora: {'; '.join(random.sample(tend, min(8, len(tend))))}. Foto de "
-                     f"{franja} para publicar hoy, {time.strftime('%A')}. TEMA DE ESTA FOTO: {pilar}. Su paleta "
+                     f"{franja} para publicar hoy, {time.strftime('%A')}. TEMA DE ESTA FOTO: {pilar}. {estilo_txt}Su paleta "
                      "de marca es negro, rojo, plata y violeta: que aparezca en la ropa, un detalle o las luces, sin "
                      "forzarlo. ÉPOCA Y TIEMPO (obligatorio que se note en "
                      f"la ropa, el sitio, la luz y los detalles; si llueve: ropa de lluvia, paraguas, suelo mojado o "
@@ -3106,6 +3145,10 @@ class Nexus:
             d["instruccion_en"] = (d["instruccion_en"].rstrip() + " Framing: close-up from the chest up, both hands out "
                                    "of the frame, nothing in her hands, no controller, no phone, no cup.")
             d["encuadre"] = "cerca"
+        if estilo:
+            d["instruccion_en"] = d["instruccion_en"].rstrip() + " " + ESTILOS_DANI[estilo]["en"]
+            d["estilo"] = estilo
+        d["instruccion_en"] = d["instruccion_en"].rstrip() + " " + PALABRAS_REALISMO + "."
         if "Photorealistic" not in d["instruccion_en"]:
             d["instruccion_en"] = d["instruccion_en"].rstrip() + " " + REALISMO
         d["instruccion_en"] = d["instruccion_en"].rstrip() + " " + self.temporada()["en"]   # época y tiempo, siempre
@@ -4894,7 +4937,14 @@ class Nexus:
                   "camera stays still", "very slow camera push-in toward her face, she breathes calmly and looks at "
                   "the camera", "she turns her head slightly toward the camera and smiles, gentle breeze in her hair",
                   "slow handheld camera drift to the side, she keeps looking at the camera with a calm smile",
-                  "she laughs softly and looks away for a second, then back at the camera"]
+                  "she laughs softly and looks away for a second, then back at the camera",
+                  # 16/12/2026: los dos de Dani, adaptados a imagen-a-vídeo (la luz es la de la foto)
+                  "cinematic slow motion, slow camera push-in, she looks at the camera with a confident playful smile, "
+                  "her hair moves gently as if in a soft breeze, fluid natural movement, high-end music video look, "
+                  "same lighting as the photo",
+                  "extreme close-up feel, the camera stays steady on her eyes and lips, she gently bites her lower "
+                  "lip and then looks straight into the camera with intensity, real eyelashes, natural lip shine, "
+                  "visible skin pores, warm cinematic colour grading, same lighting as the photo"]
         trabajos = []
         for i, f in enumerate(random.sample(cand, min(cuantos, len(cand)))):
             trabajos.append({"nombre": f"l{i + 1}", "foto": str(REF / f["archivo"]), "archivo": f["archivo"],
