@@ -38,6 +38,7 @@ import random
 import re
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
@@ -159,14 +160,50 @@ def texto_de_html(crudo: str) -> str:
         return html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "\n", crudo)))
 
 
+LECTOR = Path.home() / "jarvis/herramientas/crawl4ai"
+_CANDADO_LECTOR = threading.Lock()                         # un Chromium a la vez (el portátil va justo de CPU)
+
+
+def leer_con_navegador(url: str, limite: int = 7000) -> str:
+    """16/12/2026: Crawl4AI 0.9.6 (Apache-2.0, en su propio venv) con Chromium sin ventana, para las páginas que dan
+    403 a la lectura simple o que se montan con JavaScript. No salta captchas ni protecciones anti-robots: si la web
+    las pone, devuelve vacío y Athena sigue con lo que tenía."""
+    py = LECTOR / "venv/bin/python"
+    if not py.exists():
+        return ""
+    import os
+    import subprocess
+    with _CANDADO_LECTOR:
+        try:
+            r = subprocess.run([str(py), str(LECTOR / "lector_web.py"), url, str(limite)], capture_output=True,
+                               text=True, timeout=90, env={**os.environ, "CRAWL4AI_NO_CLOUD_NOTICE": "1"})
+        except subprocess.TimeoutExpired:
+            return ""
+    texto = r.stdout.strip()
+    if re.search(r"(?i)captcha|access denied|are you a robot|eres un robot|no se ha podido encontrar esta p[aá]gina|"
+                 r"page not found|error 404|no encontrad[oa]|recurso solicitado|404 not found", texto[:600]):
+        return ""
+    return texto[:limite]
+
+
 def leer_pagina(url: str, limite: int = 7000) -> str:
     url = urllib.parse.quote(url, safe=":/?&=%#+@,;~")      # direcciones con tildes (Wikipedia)
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "es-ES,es;q=0.9"})
-    with urllib.request.urlopen(req, timeout=12) as r:
-        if "html" not in (r.headers.get("Content-Type") or "html"):
-            return ""
-        crudo = r.read(1_500_000).decode(r.headers.get_content_charset() or "utf-8", "ignore")
-    return texto_de_html(crudo)[:limite]
+    try:
+        with urllib.request.urlopen(req, timeout=12) as r:
+            if "html" not in (r.headers.get("Content-Type") or "html"):
+                return ""
+            crudo = r.read(1_500_000).decode(r.headers.get_content_charset() or "utf-8", "ignore")
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 429, 503):                       # la web no deja leer sin navegador: se prueba con uno
+            texto = leer_con_navegador(url, limite)
+            if texto:
+                return texto
+        raise
+    texto = texto_de_html(crudo)[:limite]
+    if len(texto) < 400 and re.search(r"(?i)<script", crudo):   # página montada con JavaScript
+        return leer_con_navegador(url, limite) or texto
+    return texto
 
 
 def noticias_web(tema: str, maximo: int = 5) -> list[dict]:

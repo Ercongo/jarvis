@@ -728,6 +728,9 @@ class Nexus:
             k = self.cupo_kaggle()
             return Respuesta(f"Kaggle esta semana (desde el {k['desde']}): {k['usadas']:.1f} h usadas de "
                              f"{k['limite']:.0f}; quedan {k['libres']:.1f} h. Prioridad: fotos, canciones y luego vídeos.")
+        if re.search(r"\bltx\b", t) and not re.search(r"\b(publica|aprueba|valen|me gustan)\w*", t):
+            self._diario("tu", texto)
+            return Respuesta(self.clips_lora_prueba(3, modelo="ltx"))
         if re.search(r"\bsky ?reels?\b", t) and not re.search(r"\b(publica|aprueba|valen|me gustan)\w*", t):
             self._diario("tu", texto)
             return Respuesta(self.clips_sky_prueba())
@@ -4893,9 +4896,9 @@ class Nexus:
                   "moves", "slow handheld camera drift to the side, she keeps looking at the camera with a calm smile"]
         trabajos = []
         for i, f in enumerate(random.sample(cand, min(cuantos, len(cand)))):
-            trabajos.append({"nombre": f"{'s' if modelo == 'sky' else 'p'}{i + 1}", "foto": str(REF / f["archivo"]),
+            trabajos.append({"nombre": f"{ {'sky': 's', 'ltx': 'l'}.get(modelo, 'p') }{i + 1}", "foto": str(REF / f["archivo"]),
                              "archivo": f["archivo"], "modelo": modelo,
-                             **({"fotogramas": 97} if modelo == "sky" else {}),
+                             **({"fotogramas": 97} if modelo in ("sky", "ltx") else {}),
                              "escena": f.get("escena", ""), "apta": "revisar",
                              "prompt": suaves[i % len(suaves)] + ". Photorealistic, no new objects, no hands in "
                                        "frame, same face."})
@@ -4906,6 +4909,10 @@ class Nexus:
         self.e["kaggle"] = {"estado": "lanzado", "t": time.time(), "dia": time.strftime("%Y-%m-%d"),
                             "prueba_lora": True, "trabajos": trabajos}
         self._guardar()
+        if modelo == "ltx":
+            return (f"Prueba de LTX-Video lanzada en Kaggle: {len(trabajos)} clips de ~4 s animando primeros planos "
+                    "del LoRA con movimientos suaves. Pasan el control de cara y objetos y te mando los buenos para que "
+                    "decidas; no se publica nada solo.")
         if modelo == "sky":
             return (f"Prueba de SkyReels lanzada en Kaggle: {len(trabajos)} clips de ~6 s animando fotos del LoRA con "
                     "movimientos suaves. Pasan el control de cara y objetos y te mando los buenos para que decidas.")

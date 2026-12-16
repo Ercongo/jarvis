@@ -79,7 +79,7 @@ def _foto_ligera(ruta: Path, alto: int = 832, calidad: int = 3) -> str:
 
 SCRIPT = r'''
 # Generado por Athena: clips de Asuka con Wan2GP (Wan 2.2 TI2V 5B FastWan) en una T4 de Kaggle.
-import base64, glob, json, os, shutil, subprocess, sys, time
+import base64, glob, json, os, re, shutil, subprocess, sys, time
 
 TRABAJOS = __TRABAJOS__
 NEG = "blurry, distorted face, deformed hands, extra fingers, extra people, text, watermark, low quality, flicker"
@@ -119,6 +119,20 @@ for t in TRABAJOS:
                    "image_prompt_type": "S", "image_start": foto, "resolution": "480x832",
                    "video_length": t.get("fotogramas", 97), "num_inference_steps": 20, "guidance_scale": 6,
                    "flow_shift": 8, "sliding_window_size": 97, "seed": t.get("semilla", -1), "repeat_generation": 1}
+    elif t.get("modelo") == "ltx":              # 16/12/2026: LTX-Video destilado (Lightricks) dentro de Wan2GP
+        cands = sorted(os.path.basename(p)[:-5] for p in glob.glob(f"{W}/defaults/*.json"))
+        ltx = [c for c in cands if "ltx" in c.lower()]
+        print("modelos LTX en Wan2GP:", ltx, flush=True)
+        informe["modelos_ltx"] = ltx
+        mt = (next((c for c in ltx if re.search(r"distill", c, re.I) and not re.search(r"ltx_?2|19b|22b", c, re.I)), None)
+              or next((c for c in ltx if re.search(r"distill", c, re.I)), None) or (ltx[0] if ltx else None))
+        if not mt:
+            informe["errores"].append({"nombre": t["nombre"], "codigo": "sin modelo LTX en Wan2GP"})
+            continue
+        informe["modelo_ltx"] = mt
+        ajustes = {"model_type": mt, "prompt": t["prompt"], "negative_prompt": NEG, "image_prompt_type": "S",
+                   "image_start": foto, "resolution": "480x832", "video_length": t.get("fotogramas", 97),
+                   "seed": t.get("semilla", -1), "repeat_generation": 1}
     else:
         ajustes = {"model_type": "ti2v_2_2_fastwan", "prompt": t["prompt"], "negative_prompt": NEG,
                    "image_prompt_type": "S", "image_start": foto, "resolution": "480x832",
