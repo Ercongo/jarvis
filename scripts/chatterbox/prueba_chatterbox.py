@@ -1,0 +1,100 @@
+"""Prueba de voz de Asuka con Chatterbox Multilingual en Kaggle (17/12/2026).
+Uso (en el portátil):  ~/jarvis/venv/bin/python prueba_chatterbox.py lanzar | estado | recoger
+Clona SU voz de referencia (nexus/voz_ref.wav, diseñada con Qwen: no es de ninguna persona real) y dice
+4 frases en español con varios ajustes. También hace las mismas frases con Ximena (Edge) para comparar."""
+import base64, json, subprocess, sys, time
+from pathlib import Path
+
+sys.path.insert(0, str(Path.home() / "jarvis/core-orchestrator"))
+import nexus_kaggle as K
+
+SLUG = "asuka-voz-chatterbox"
+D = Path.home() / "jarvis/nexus/kaggle/chatterbox"
+REF = Path.home() / "jarvis/nexus/voz_ref.wav"
+FRASES = [
+    "¡Hola, mi gente! Hoy toca pierna en el gimnasio y ya me estoy arrepintiendo, ¿eh?",
+    "Esta tarde me voy de paseo por Triana, que hace un solecito que da gusto.",
+    "Os juro que el jefe final me ha matado tres veces seguidas. ¡Qué rabia más grande!",
+    "Venga, contadme en comentarios qué estáis jugando vosotros esta semana.",
+]
+AJUSTES = [("normal", 0.5, 0.5), ("expresiva", 0.7, 0.3), ("tranquila", 0.35, 0.6)]
+
+SCRIPT = r'''
+import base64, json, os, subprocess, sys, traceback
+OUT = "/kaggle/working/voz"; os.makedirs(OUT, exist_ok=True)
+log = open(f"{OUT}/registro.log", "w")
+def p(*a):
+    print(*a, flush=True); print(*a, file=log, flush=True)
+FRASES = __FRASES__
+AJUSTES = __AJUSTES__
+open("/kaggle/working/ref.mp3", "wb").write(base64.b64decode("__REF__"))
+subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", "/kaggle/working/ref.mp3", "-ar", "24000", "-ac", "1", "/kaggle/working/ref.wav"], check=True)
+r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "chatterbox-tts"], capture_output=True, text=True)
+p("pip:", r.returncode, r.stderr[-800:])
+informe = {"ok": False, "archivos": []}
+try:
+    import torch, torchaudio as ta
+    try:
+        from chatterbox.mtl_tts import ChatterboxMultilingualTTS as M
+        modelo = M.from_pretrained(device="cuda"); multi = True
+    except Exception as e:
+        p("sin multilingüe:", repr(e))
+        from chatterbox.tts import ChatterboxTTS as M
+        modelo = M.from_pretrained(device="cuda"); multi = False
+    informe["multilingue"] = multi
+    for nombre, ex, cfg in AJUSTES:
+        for i, f in enumerate(FRASES):
+            kw = dict(audio_prompt_path="/kaggle/working/ref.wav", exaggeration=ex, cfg_weight=cfg)
+            if multi:
+                kw["language_id"] = "es"
+            wav = modelo.generate(f, **kw)
+            w = f"{OUT}/cb_{nombre}_{i+1}.wav"
+            ta.save(w, wav.cpu() if hasattr(wav, "cpu") else wav, modelo.sr)
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", w, "-b:a", "128k", w[:-4] + ".mp3"], check=True)
+            os.remove(w)
+            informe["archivos"].append(os.path.basename(w[:-4] + ".mp3")); p("hecho", nombre, i + 1)
+    informe["ok"] = True
+except Exception:
+    informe["error"] = traceback.format_exc()[-1500:]; p(informe["error"])
+json.dump(informe, open(f"{OUT}/informe.json", "w"), ensure_ascii=False, indent=1)
+'''
+
+
+def lanzar():
+    D.mkdir(parents=True, exist_ok=True)
+    mp3 = D / "ref.mp3"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(REF), "-t", "12", "-ac", "1", "-ar", "24000",
+                    "-b:a", "96k", str(mp3)], check=True)
+    c = D / "cuaderno"
+    c.mkdir(exist_ok=True)
+    s = (SCRIPT.replace("__FRASES__", json.dumps(FRASES, ensure_ascii=False))
+         .replace("__AJUSTES__", json.dumps(AJUSTES)).replace("__REF__", base64.b64encode(mp3.read_bytes()).decode()))
+    (c / "voz.py").write_text(s, encoding="utf-8")
+    (c / "kernel-metadata.json").write_text(json.dumps({
+        "id": f"{K.usuario()}/{SLUG}", "title": SLUG, "code_file": "voz.py", "language": "python",
+        "kernel_type": "script", "is_private": True, "enable_gpu": True, "enable_internet": True,
+        "machine_shape": "NvidiaTeslaT4", "dataset_sources": [], "competition_sources": [], "kernel_sources": []}))
+    print(K._kaggle("kernels", "push", "-p", str(c), "--accelerator", "NvidiaTeslaT4", timeout=600))
+
+
+def estado():
+    print(K._kaggle("kernels", "status", f"{K.usuario()}/{SLUG}", timeout=60))
+
+
+def recoger():
+    o = D / "salida"
+    o.mkdir(parents=True, exist_ok=True)
+    print(K._kaggle("kernels", "output", f"{K.usuario()}/{SLUG}", "-p", str(o), timeout=900)[-500:])
+    for f in o.rglob("informe.json"):
+        print(f.read_text())
+    # las mismas frases con la voz actual (Ximena, Edge) para comparar
+    from nexus_video import voz_natural
+    for i, f in enumerate(FRASES):
+        destino = o / f"ximena_{i+1}.mp3"
+        if not destino.exists():
+            voz_natural(f, destino, voz="es-ES-XimenaNeural")
+    print(sorted(x.name for x in o.rglob("*.mp3")))
+
+
+if __name__ == "__main__":
+    {"lanzar": lanzar, "estado": estado, "recoger": recoger}[sys.argv[1]]()

@@ -4490,7 +4490,7 @@ class Nexus:
             original = muestra = guardar_foto(ruta, carpeta / "foto.jpg")
         visto = ""
         try:                                          # que el texto hable de lo que se ve
-            visto = self.cerebro.ver(foto_dataurl(muestra), "Describe imágenes para una community manager. En español, "
+            visto = (getattr(self.cerebro, "ver_rotando", None) or self.cerebro.ver)(foto_dataurl(muestra), "Describe imágenes para una community manager. En español, "
                                      "2 frases, concreto.",
                                      ((f"Es un fotograma de una partida de {q['pista']}. " if q["pista"] else
                                        "Es un fotograma de una partida de videojuego: ¿qué juego parece? ")
@@ -4527,6 +4527,14 @@ class Nexus:
                      + (". Además \"titulo\" (máx 90, título de YouTube/Twitch/Pinterest" + (", con el nombre del juego"
                                                                                            if q["xbox"] else "") + ")")
                      + ". JSON con esas claves.", max_tokens=1500)
+        def _plano(v):                                # 17/12: la IA a veces anida {"texto":…, "hashtags":[…]}
+            if isinstance(v, dict):
+                partes = [_plano(x) for x in v.values()]
+                return " ".join(p for p in partes if p).strip()
+            if isinstance(v, list):
+                return " ".join(("#" + str(x).lstrip("#")) if " " not in str(x) else str(x) for x in v if x)
+            return v if isinstance(v, str) else ("" if v is None else str(v))
+        d = {k: _plano(v) for k, v in (d or {}).items()} if isinstance(d, dict) else {}
         if es_video or sale:                          # sin perras en la imagen, sin nombrarlas
             nombra = re.compile(r"(?i)\b(jazm[ií]n|leia|mis peques|mis perras|las perras)\b")
             if not nombra.search(visto) and not nombra.search(q["pista"]):

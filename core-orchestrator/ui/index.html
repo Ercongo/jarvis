@@ -419,7 +419,10 @@ function conectar() {
   fuente.onerror = () => { $("conexion").style.opacity = 1; $("d-red").className = "punto mal"; $("p-red").textContent = "perdido"; };
   fuente.onmessage = (m) => {
     let ev; try { ev = JSON.parse(m.data); } catch { return; }
-    if (ev.tipo !== "nivel" || ev.v > 0.35) ultimaActividad = performance.now();
+    // 17/12: solo cuenta como actividad lo que se ve (estado, textos, resultados) o una voz fuerte; los datos del
+    // panel y el ruido del micro ya no impiden que la animación descanse
+    if ((ev.tipo === "nivel" && ev.v > 0.6) || ["estado", "texto", "resultados", "actividad"].includes(ev.tipo))
+      ultimaActividad = performance.now();
     if (ev.tipo === "estado") ponerEstado(ev.estado, ev.detalle);
     else if (ev.tipo === "texto") ponerTextos(ev);
     else if (ev.tipo === "nivel") nivelMic = ev.v;
@@ -561,8 +564,11 @@ function cuadro(ahora) {
   // en reposo, pocas imágenes por segundo (y aún menos si lleva un rato sin pasar nada): el portátil no tiene
   // gráfica acelerada y cada fotograma se dibuja con el procesador
   const quieto = estado === "reposo" || estado === "arrancando" || estado === "error";
-  const fps = !quieto ? 20 : (ahora - ultimaActividad > 60000 ? 3 : 6);
-  if (ahora - ultimo < 1000 / fps - 3) { requestAnimationFrame(cuadro); return; }
+  // 17/12: en reposo no se despierta 60 veces por segundo para nada: se programa el siguiente fotograma con
+  // setTimeout; tras 1 min sin actividad, 2 imágenes por segundo, y tras 5 min, una cada 2 segundos
+  const parado = ahora - ultimaActividad;
+  const fps = !quieto ? 20 : (parado > 300000 ? 0.5 : parado > 60000 ? 2 : 6);
+  if (ahora - ultimo < 1000 / fps - 3) { siguiente(fps, ahora); return; }
   const dtS = Math.min(0.1, (ahora - ultimo) / 1000); ultimo = ahora;
   const obj = ESTADOS[estado];
   for (let k = 0; k < 3; k++) col[k] += (obj.col[k] - col[k]) * 0.06;
@@ -714,8 +720,17 @@ function cuadro(ahora) {
   barrido.addColorStop(0, rgba(col, 0)); barrido.addColorStop(1, rgba(col, 0.05));
   ctx.fillStyle = barrido; ctx.fillRect(0, sy - 40, W, 42);
 
-  requestAnimationFrame(cuadro);
+  siguiente(fps, ahora);
 }
+function siguiente(fps, ahora) {
+  if (fps >= 20) { requestAnimationFrame(cuadro); return; }
+  // como mucho 250 ms de espera: si cambia el estado, reacciona en un cuarto de segundo
+  const espera = Math.min(250, Math.max(0, 1000 / fps - (performance.now() - ultimo) - 2));
+  setTimeout(() => requestAnimationFrame(cuadro), espera);
+}
+// si cambia el estado (habla, escucha, piensa) despierta enseguida aunque esté a 1 imagen por segundo
+let ultimoEstadoVisto = null;
+setInterval(() => { if (estado !== ultimoEstadoVisto) { ultimoEstadoVisto = estado; ultimaActividad = performance.now(); } }, 250);
 requestAnimationFrame(cuadro);
 </script>
 </body>

@@ -70,6 +70,7 @@ from google_calendario import SincronizadorCalendario
 from correo import Correo
 from vision import Vision
 from oficina import Oficina
+from tareas import Tareas
 from creativo import Creativo
 from aprendizaje import Aprendizaje, limpiar as limpiar_orden
 from herramientas import Herramientas, guardar_config, leer_config, normalizar
@@ -157,6 +158,8 @@ ORDENES_CONOCIDAS = (
     "VENTANA: minimízate; vuelve; modo ventana. "
     "DISCO PORTÁTIL: prepara el disco portátil; actualiza el disco portátil; estado del disco portátil. "
     "RED: cómo va internet / test de velocidad. "
+    "TAREAS (lista de Dani): añade la tarea <x> [para el <día>]; qué tareas tengo; hecha la tarea <número o nombre>; "
+    "borra la tarea <número o nombre>; repaso semanal. "
     "DIAGRAMAS Y VÍDEOS ANIMADOS: haz un esquema/diagrama/mapa mental de <tema o proceso>; haz un vídeo animado sobre "
     "<tema> [sin voz]."
 )
@@ -194,6 +197,8 @@ def es_orden_fija(texto: str) -> bool:
     if not t:
         return False
     if re.search(r"\bvoz (de asuka|de antes|anterior|normal|de siempre|original|de athena)\b", t):
+        return True
+    if re.search(r"\btareas?\b|\brepaso semanal\b|\bresumen de la semana\b", t):   # 17/12: secretaria
         return True
     # 30/11/2026: quejas sobre lo que crea Asuka, «revisa/elimina las fotos que no se parezcan» y «lora»: van directas
     # a Nexus (el cerebro las contestaba con frases vacías o lo confundía con la limpieza del ordenador)
@@ -852,7 +857,7 @@ class Oyente:
                 continue
             nivel = float(np.sqrt(np.mean(f ** 2)))
             contador += 1
-            if contador % 3 == 0:
+            if contador % (3 if activo else 15) == 0:      # 17/12: en espera, 2 por segundo (antes 11) para la pantalla
                 self.ui.enviar(tipo="nivel", v=round(min(1.0, nivel / (self.umbral() * 4)), 3))
             u = self.umbral()
             if not activo:
@@ -1259,6 +1264,7 @@ class Jarvis:
         self.sist.avisar = self.tg.enviar             # los recordatorios llegan también al móvil
         self.tg.al_recibir_archivo = self._archivo_recibido
         self.extras = Extras(self.decir, self.ui, log, self.herr, avisar=self.tg.enviar, sist=self.sist)
+        self.tareas = Tareas(log, avisar=self.tg.enviar)    # 17/12/2026: secretaria (lista de tareas y repaso del domingo)
         self.cam = Camara(self.decir, self.ui, log, avisar=self.tg.enviar, avisar_foto=self.tg.enviar_foto,
                           bienvenida=self._bienvenida)
         self.mant = Mantenimiento(self.decir, self.confirmar, log, avisar=self.tg.enviar,
@@ -1989,6 +1995,8 @@ class Jarvis:
         entran en el hilo para que la respuesta siguiente («que salga antes», «guárdalas») tenga contexto."""
         if time.time() - self._ultimo_dialogo > 600:
             self.dialogo = []
+        if not isinstance(texto, str):                 # 17/12: un aviso con dict colaba un «content» no válido
+            texto = json.dumps(texto, ensure_ascii=False) if isinstance(texto, (dict, list)) else str(texto)
         self.dialogo = (self.dialogo + [{"role": quien, "content": texto[:500]}])[-10:]
         self._ultimo_dialogo = time.time()
 
@@ -2186,7 +2194,7 @@ class Jarvis:
 
     def _procesar_una(self, entrada: str, profundidad: int) -> dict:
         t0 = time.time()
-        for modulo, nombre in ((self.ventana, "ventana"), (self.disco, "disco_portable"), (self.aprende, "aprendizaje"), (self.molestar, "molestar"), (self.alexa, "alexa"), (self.radio, "radio"), (self.copias, "copias"), (self.voz_personaje, "voz"), (self.nexus, "nexus"), (self.ultimos, "ultimos"), (self.instalar, "instalar"), (self.medios, "medios"), (self.movil, "movil"), (self.asistente, "asistente"), (self.omni, "omniroute"), (self.actualizador, "actualizar"), (self.audio, "audio"), (self.apis, "apis"), (self.servicios, "servicios_ia"), (self.visual, "visual"), (self.nex, "nex"), (self.saber, "saber"), (self.estudio, "estudio"), (self.oficina, "oficina"),
+        for modulo, nombre in ((self.ventana, "ventana"), (self.tareas, "tareas"), (self.disco, "disco_portable"), (self.aprende, "aprendizaje"), (self.molestar, "molestar"), (self.alexa, "alexa"), (self.radio, "radio"), (self.copias, "copias"), (self.voz_personaje, "voz"), (self.nexus, "nexus"), (self.ultimos, "ultimos"), (self.instalar, "instalar"), (self.medios, "medios"), (self.movil, "movil"), (self.asistente, "asistente"), (self.omni, "omniroute"), (self.actualizador, "actualizar"), (self.audio, "audio"), (self.apis, "apis"), (self.servicios, "servicios_ia"), (self.visual, "visual"), (self.nex, "nex"), (self.saber, "saber"), (self.estudio, "estudio"), (self.oficina, "oficina"),
                                (self.creativo, "creativo"), (self.vision, "vision"),
                                (self.correo, "correo"),
                                (self.cal, "calendario"),
