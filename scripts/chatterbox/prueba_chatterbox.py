@@ -20,25 +20,37 @@ FRASES = [
 AJUSTES = [("normal", 0.5, 0.5), ("expresiva", 0.7, 0.3), ("tranquila", 0.35, 0.6)]
 
 SCRIPT = r'''
-import base64, json, os, subprocess, sys, traceback
+import base64, json, os, subprocess, sys
 OUT = "/kaggle/working/voz"; os.makedirs(OUT, exist_ok=True)
 log = open(f"{OUT}/registro.log", "w")
 def p(*a):
     print(*a, flush=True); print(*a, file=log, flush=True)
-FRASES = __FRASES__
-AJUSTES = __AJUSTES__
 open("/kaggle/working/ref.mp3", "wb").write(base64.b64decode("__REF__"))
 subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", "/kaggle/working/ref.mp3", "-ar", "24000", "-ac", "1", "/kaggle/working/ref.wav"], check=True)
-r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "chatterbox-tts"], capture_output=True, text=True)
-p("pip:", r.returncode, r.stderr[-800:])
+# 17/12: el torch de Kaggle choca con el que fija chatterbox-tts (torchvision::nms): entorno aparte con uv y Python 3.11
+def sh(c):
+    r = subprocess.run(c, shell=True, capture_output=True, text=True); p("$", c[:120], "->", r.returncode, (r.stdout + r.stderr)[-600:]); return r.returncode
+sh("pip install -q uv")
+sh("uv venv -q -p 3.11 /tmp/cb")   # fuera de /kaggle/working: si no, se descarga entero
+sh("uv pip install -q --python /tmp/cb/bin/python chatterbox-tts \"setuptools<81\"")   # perth necesita pkg_resources
+GEN = r"""
+import json, os, subprocess, traceback
+OUT = "/kaggle/working/voz"
+FRASES = __FRASES__
+AJUSTES = __AJUSTES__
 informe = {"ok": False, "archivos": []}
 try:
-    import torch, torchaudio as ta
+    import torchaudio as ta
+    import perth
+    if getattr(perth, "PerthImplicitWatermarker", None) is None:   # marca de agua de audio IA; si no carga, la vacía
+        print("perth sin marca de agua real; uso la vacía", flush=True)
+        perth.PerthImplicitWatermarker = perth.DummyWatermarker
+        informe["marca_agua"] = "vacía"
     try:
         from chatterbox.mtl_tts import ChatterboxMultilingualTTS as M
         modelo = M.from_pretrained(device="cuda"); multi = True
     except Exception as e:
-        p("sin multilingüe:", repr(e))
+        print("sin multilingue:", repr(e))
         from chatterbox.tts import ChatterboxTTS as M
         modelo = M.from_pretrained(device="cuda"); multi = False
     informe["multilingue"] = multi
@@ -49,14 +61,16 @@ try:
                 kw["language_id"] = "es"
             wav = modelo.generate(f, **kw)
             w = f"{OUT}/cb_{nombre}_{i+1}.wav"
-            ta.save(w, wav.cpu() if hasattr(wav, "cpu") else wav, modelo.sr)
+            ta.save(w, wav.cpu(), modelo.sr)
             subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", w, "-b:a", "128k", w[:-4] + ".mp3"], check=True)
-            os.remove(w)
-            informe["archivos"].append(os.path.basename(w[:-4] + ".mp3")); p("hecho", nombre, i + 1)
+            os.remove(w); informe["archivos"].append(os.path.basename(w[:-4] + ".mp3")); print("hecho", nombre, i + 1, flush=True)
     informe["ok"] = True
 except Exception:
-    informe["error"] = traceback.format_exc()[-1500:]; p(informe["error"])
+    informe["error"] = traceback.format_exc()[-1500:]
 json.dump(informe, open(f"{OUT}/informe.json", "w"), ensure_ascii=False, indent=1)
+"""
+open("/kaggle/working/gen.py", "w").write(GEN)
+sh("/tmp/cb/bin/python /kaggle/working/gen.py")
 '''
 
 
@@ -84,7 +98,8 @@ def estado():
 def recoger():
     o = D / "salida"
     o.mkdir(parents=True, exist_ok=True)
-    print(K._kaggle("kernels", "output", f"{K.usuario()}/{SLUG}", "-p", str(o), timeout=900)[-500:])
+    print(K._kaggle("kernels", "output", f"{K.usuario()}/{SLUG}", "-p", str(o), "--file-pattern", r"(voz/|\.log$)",
+                    timeout=900)[-500:])
     for f in o.rglob("informe.json"):
         print(f.read_text())
     # las mismas frases con la voz actual (Ximena, Edge) para comparar
