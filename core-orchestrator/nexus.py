@@ -148,7 +148,7 @@ ORDEN = ["nombre", "biblia", "retrato", "bios", "correo", "cuentas", "voz", "pri
 PANEL = ("id", "hechos", "orden", "titulos", "pregunta", "ocupado", "refrescado", "cola", "videos", "portadas",
          "perfil", "cuentas", "redes", "enlaces", "subida", "conectadas", "youtube", "comentarios", "referencias",
          "clips", "mezcla", "estadisticas", "mejores", "diario", "archivos", "prompts_lista", "prompts_pendientes",
-         "todo_hecho")                     # claves que usa ui/nexus.html
+         "todo_hecho", "aprobacion", "aprobacion_horas", "auto_publicar")   # claves que usa ui/nexus.html
 TITULOS = {"nombre": "Nombre y usuario", "biblia": "Biblia del personaje", "retrato": "Retrato y foto de perfil",
            "bios": "Biografías por red", "correo": "Correo del personaje", "cuentas": "Cuentas en las redes",
            "voz": "Voz del personaje", "primer_video": "Primer vídeo", "conexiones": "Publicación automática",
@@ -7235,6 +7235,8 @@ class Nexus:
         e["subida"] = {k: v["subir"] for k, v in SUBIR.items()}
         e["conectadas"] = self.redes_conectadas()
         e["auto_publicar"] = self.e.get("auto_publicar", True)
+        e["aprobacion"] = self.e.get("aprobacion", True)                 # 17/12: el panel enseña qué ya está aprobado
+        e["aprobacion_horas"] = float(self.e.get("aprobacion_horas") or 2)
         pp = NX / "portadas" / "perfil_1080.jpg"
         e["portadas_v"] = str(int(pp.stat().st_mtime)) if pp.exists() else ""
         e["referencias"] = self._indice(REF)

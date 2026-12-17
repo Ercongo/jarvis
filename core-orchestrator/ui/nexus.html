@@ -160,6 +160,12 @@
     nav button b { font-size:17px; } nav .globo { position:static; }
     #aviso { bottom:24px; }
   }
+.sit { font-size: .85em; margin: .35em 0; padding: .25em .55em; border-radius: 6px; display: inline-block; }
+.sit-ok { background: rgba(60,180,90,.18); color: #7fdc9a; }
+.sit-espera { background: rgba(230,170,40,.18); color: #f0c060; }
+.sit-prog { background: rgba(120,140,255,.15); color: #aab4ff; }
+.sit-manual { background: rgba(230,80,80,.18); color: #ff9a9a; }
+details.opciones summary { cursor: pointer; opacity: .7; font-size: .85em; margin-top: .3em; }
 </style>
 </head>
 <body>
@@ -312,8 +318,20 @@ function pintarHoy(d) {
   const hoy = new Date().toLocaleDateString("sv");
   const pend = (d.cola || []).filter(c => c.estado === "pendiente")
     .sort((a, b) => (a.dia + (a.hora || "")).localeCompare(b.dia + (b.hora || "")));
-  $("g-hoy").hidden = !pend.length; $("g-hoy").textContent = pend.length;
-  $("cola-estado").textContent = pend.length ? pend.length + " por publicar. Las que publica sola salen a su hora; las demás: Abrir red → pegar → «Hecho»."
+  // 17/12: lo programado no es «por aprobar». Cada tarjeta dice en qué punto está; solo las ✋ necesitan a Dani
+  const autoRed = (c) => (d.conectadas || []).includes(c.red) && d.auto_publicar !== false;
+  const situacion = (c) => {
+    if (!autoRed(c)) return ["✋ Manual: esta red no está conectada, súbela tú y pulsa «Hecho»", "manual"];
+    const a = c.aprob || {};
+    if (d.aprobacion === false || a.estado === "aprobado") return ["✔ Aprobada · sale sola a las " + (c.hora || "su hora"), "ok"];
+    if (a.estado === "esperando") return ["⏳ Esperando tu OK en Telegram · si no contestas, sale sola a las " + (c.hora || "su hora"), "espera"];
+    if (a.estado === "corrigiendo") return ["✏️ Corrigiéndola con lo que pediste en Telegram", "espera"];
+    return ["🕒 Programada · antes de su hora te la mando a Telegram para aprobar", "prog"];
+  };
+  const manuales = pend.filter(c => !autoRed(c)).length;
+  $("g-hoy").hidden = !manuales; $("g-hoy").textContent = manuales;   // el globito solo cuenta lo que necesita a Dani
+  $("cola-estado").textContent = pend.length ? pend.length + " programadas. No tienes que hacer nada aquí: salen solas a su hora (lo de Telegram ya cuenta)."
+    + (manuales ? " Solo las ✋ (" + manuales + ") son para subir tú." : "")
     : "Nada pendiente. Pulsa «📅 Plan de hoy» si quieres preparar más.";
   const co = $("cola"); co.textContent = "";
   for (const c of pend) {
@@ -332,7 +350,11 @@ function pintarHoy(d) {
     const det = el("details"); det.appendChild(el("summary", (c.texto || "").slice(0, 70) + ((c.texto || "").length > 70 ? "…" : "")));
     const ta = el("textarea"); ta.value = c.texto || ""; det.appendChild(ta); cu.appendChild(det);
     if (c.error) cu.appendChild(el("div", "⚠ " + c.error, "err-txt"));
+    const [sitTxt, sitCls] = situacion(c);
+    cu.appendChild(el("div", sitTxt, "sit sit-" + sitCls));
+    // si sale sola, los botones van plegados en «Opciones» para que no parezca que hay que aprobar nada
     const bs = el("div", null, "botones");
+    if (autoRed(c)) { const op = el("details", null, "opciones"); op.appendChild(el("summary", "Opciones")); op.appendChild(bs); cu.appendChild(op); }
     if (c.publicando) { const b = el("button", "Publicando…"); b.disabled = true; bs.appendChild(b); }
     else {
       if ((d.conectadas || []).includes(c.red)) {
@@ -354,7 +376,8 @@ function pintarHoy(d) {
       bx.onclick = async () => { it.classList.add("fuera"); const r = await accion({ tipo: "descartar", id: c.id }); if (r.ok) aviso("Descartada.", () => accion({ tipo: "deshacer", id: c.id })); };
       bs.appendChild(bx);
     }
-    cu.appendChild(bs); it.appendChild(cu); co.appendChild(it);
+    if (!autoRed(c)) cu.appendChild(bs);
+    it.appendChild(cu); co.appendChild(it);
   }
   const hh = $("hechos-hoy"); hh.textContent = "";
   (d.cola || []).filter(c => c.estado === "publicado" && c.dia === hoy).forEach(c => {
