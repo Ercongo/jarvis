@@ -148,7 +148,7 @@ ORDEN = ["nombre", "biblia", "retrato", "bios", "correo", "cuentas", "voz", "pri
 PANEL = ("id", "hechos", "orden", "titulos", "pregunta", "ocupado", "refrescado", "cola", "videos", "portadas",
          "perfil", "cuentas", "redes", "enlaces", "subida", "conectadas", "youtube", "comentarios", "referencias",
          "clips", "mezcla", "estadisticas", "mejores", "diario", "archivos", "prompts_lista", "prompts_pendientes",
-         "todo_hecho", "aprobacion", "aprobacion_horas", "auto_publicar")   # claves que usa ui/nexus.html
+         "todo_hecho", "aprobacion", "aprobacion_horas", "auto_publicar", "ui_v")   # claves que usa ui/nexus.html
 TITULOS = {"nombre": "Nombre y usuario", "biblia": "Biblia del personaje", "retrato": "Retrato y foto de perfil",
            "bios": "Biografías por red", "correo": "Correo del personaje", "cuentas": "Cuentas en las redes",
            "voz": "Voz del personaje", "primer_video": "Primer vídeo", "conexiones": "Publicación automática",
@@ -2321,11 +2321,15 @@ class Nexus:
         L, hecho = self.enlaces(), []
         try:
             from nexus_publicar import poner_web_pagina
-            if L.get("instagram"):
+            if L.get("instagram") and not self.e.get("sin_permiso_web_fb"):
                 r = poner_web_pagina(L["instagram"])
                 hecho.append(f"web de Facebook: {r}")
+                if "pages_manage_metadata" in str(r):       # 21/12: sin ese permiso no lo vuelve a intentar cada semana
+                    self.e["sin_permiso_web_fb"] = True
         except Exception as ex:
             hecho.append(f"web de Facebook: {ex!r}"[:120])
+            if "pages_manage_metadata" in str(ex):
+                self.e["sin_permiso_web_fb"] = True
         try:
             if self.youtube and self.youtube.conectado:
                 txt = "Mis redes:\n" + "\n".join(f"{k.capitalize()}: {v}" for k, v in L.items() if k != "youtube")
@@ -2580,6 +2584,13 @@ class Nexus:
         for c in self.e.get("cola", []):
             if c.get("estado") == "pendiente" and c.get("red") not in redes and c.get("dia", "9999") < limite:
                 c["estado"], c["motivo"] = "descartado", "caducado (no se subió a mano)"
+            # 21/12: lo automático cuyo día ya pasó sin salir (fallos repetidos, aprobado tarde) se quedaba en el panel
+            # para siempre como «por publicar»; ahora caduca y queda en el diario con su motivo
+            elif (c.get("estado") == "pendiente" and c.get("red") in redes and not c.get("publicando")
+                  and c.get("dia", "9999") < _dt.date.today().isoformat()):
+                c["estado"] = "descartado"
+                c["motivo"] = "caducado: " + (f"falló ({c['error'][:80]})" if c.get("error") else "su día pasó sin salir")
+                self.log(f"nexus: caduca {c['red']} {c.get('tipo')} del {c.get('dia')}: {c['motivo']}")
         for c in self.e.get("cola", []):
             if c.get("publicando") and time.time() - c["publicando"] > 900:
                 c.pop("publicando", None)
@@ -2592,6 +2603,8 @@ class Nexus:
                     hechas.append(f"{REDES[c['red']]['nombre']}: {c.get('url', '')}")
                 except Exception as ex:                     # (se reintenta cada hora, hasta 4 veces: p. ej. sin internet)
                     c["error"], c["error_t"] = str(ex)[:200], time.time()
+                    if c["red"] == "tiktok" and "photo posts" in str(ex):   # 21/12: fallo de TikTok, no nuestro
+                        self.e["tiktok_fotos_pausa"] = time.time()
                     c["intentos"] = c.get("intentos", 0) + 1
                     self._guardar()
                     self.log(f"nexus: no se ha podido publicar en {c['red']}: {ex}")
@@ -3380,7 +3393,8 @@ class Nexus:
             n += 1
         try:                                                # 13/12/2026: TikTok también reparte fotos (modo foto)
             from nexus_publicar import por_buffer
-            tt = franja == "tarde" and por_buffer("tiktok") and "tiktok" not in pausadas
+            tt = (franja == "tarde" and por_buffer("tiktok") and "tiktok" not in pausadas
+                  and time.time() - self.e.get("tiktok_fotos_pausa", 0) > 3 * 86400)   # 21/12: 3 días si TikTok falla
         except Exception:
             tt = False
         if tt:
@@ -7237,6 +7251,10 @@ class Nexus:
         e["auto_publicar"] = self.e.get("auto_publicar", True)
         e["aprobacion"] = self.e.get("aprobacion", True)                 # 17/12: el panel enseña qué ya está aprobado
         e["aprobacion_horas"] = float(self.e.get("aprobacion_horas") or 2)
+        try:                                                 # 21/12: si cambia ui/nexus.html, la pestaña se recarga sola
+            e["ui_v"] = str(int((Path(__file__).parent / "ui" / "nexus.html").stat().st_mtime))
+        except OSError:
+            e["ui_v"] = ""
         pp = NX / "portadas" / "perfil_1080.jpg"
         e["portadas_v"] = str(int(pp.stat().st_mtime)) if pp.exists() else ""
         e["referencias"] = self._indice(REF)

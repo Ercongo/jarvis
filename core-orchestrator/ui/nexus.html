@@ -553,7 +553,10 @@ async function cargar(forzar) {
     if (txt === ultimo) return;
     const abiertos = [...document.querySelectorAll(".item details[open]")].length;
     if (abiertos && !forzar) return;                          // estás leyendo un texto: luego
-    ultimo = txt; pintar(JSON.parse(txt));
+    ultimo = txt; const datos = JSON.parse(txt);
+    // 21/12: si Athena trae una versión nueva del panel, la pestaña se recarga sola (antes seguía con la vieja días)
+    if (datos.ui_v) { if (cargar.v && cargar.v !== datos.ui_v) { location.reload(); return; } cargar.v = datos.ui_v; }
+    pintar(datos);
   } catch (e) { /* reiniciándose */ }
 }
 // pestañas (y se recuerda la última)
