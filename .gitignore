@@ -41,3 +41,5 @@ Thumbs.db
 
 # lo necesita el instalador de Alexa
 !scripts/alexa/package.json
+
+scripts/subir_github.log
