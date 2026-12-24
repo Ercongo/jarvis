@@ -586,6 +586,7 @@ class Nexus:
             log(f"nexus: YouTube no disponible ({ex})")
         threading.Thread(target=self._rutina_diaria, daemon=True, name="nexus-dia").start()
         threading.Thread(target=self._vigilar_buzon, daemon=True, name="nexus-buzon").start()
+        threading.Thread(target=self._vigilante, daemon=True, name="nexus-vigilante").start()
 
     # ---------------------------------------------------------------- estado
     def _leer(self) -> dict:
@@ -1572,7 +1573,7 @@ class Nexus:
             if m:
                 self.e["dia_sensual"], self.e["sensual_activo"] = dias.index(m.group(1)), True
                 self._guardar()
-            dia = dias[int(self.e.get("dia_sensual", 5))]
+            dia = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábados", "domingos"][int(self.e.get("dia_sensual", 5))]
             return Respuesta((f"Día sensual: los {dia} (3 fotos esa noche; la de la tarde va solo a Instagram y "
                               "Facebook)." if self.e.get("sensual_activo", True) else "El día sensual está quitado."))
         if re.search(r"\bcumplea[nñ]os de asuka\b|\basuka (cumple|naci[oó])\b", t):   # 24/12: fiestas
@@ -3806,12 +3807,12 @@ class Nexus:
             ocup = collections.defaultdict(set)
             for c in self.e.get("cola", []):
                 if c.get("origen") == "reel" and c.get("estado") in ("pendiente", "publicado") and c.get("red") == "instagram":
-                    ocup[c["dia"]].add(min(HORAS_REEL, key=lambda h: abs(int(h[:2]) - int(c.get("hora", "0:0")[:2]))))
+                    ocup[c["dia"]].add(min(self.horas_reel(), key=lambda h: abs(int(h[:2]) - int(c.get("hora", "0:0")[:2]))))
             d0 = datetime.date.today()
-            hora = HORAS_REEL[0]
+            hora = self.horas_reel()[0]
             for k in range(14):
                 dd = (d0 + datetime.timedelta(days=k)).isoformat()
-                libres = [h for h in HORAS_REEL if h not in ocup[dd] and not (k == 0 and time.strftime("%H:%M") > h)]
+                libres = [h for h in self.horas_reel() if h not in ocup[dd] and not (k == 0 and time.strftime("%H:%M") > h)]
                 if libres:
                     hora = libres[0]
                     break
@@ -3832,7 +3833,7 @@ class Nexus:
                  "texto": self._texto_por_red(texto, red), "titulo": titulo[:90], "hora": h, "estado": "pendiente",
                  # 3/12/2026: el reel de la noche sale como «reel de prueba» de Instagram (se enseña primero a quien no
                  # la sigue; si gusta, pasa solo a sus seguidores) y los de sus canciones llevan el nombre del sonido
-                 **({"prueba": True} if origen == "reel" and red == "instagram" and hora == HORAS_REEL[-1] else {}),
+                 **({"prueba": True} if origen == "reel" and red == "instagram" and hora == self.horas_reel()[-1] else {}),
                  **({"audio": f"Asuka · {titulo}"[:90]} if origen in ("videoclip", "musical") and titulo else {})})
         self._guardar()
         return dia.isoformat()
@@ -4214,10 +4215,102 @@ class Nexus:
         self._diario("material", f"Vídeo de SJinn: {tema}", ruta=str(destino))
         return f"Vídeo de SJinn hecho («{tema}»); está en su página y entra en los próximos vídeos."
 
+    # ---------------------------------------------------------------- vigilante (24/12/2026)
+    def _reiniciar_athena(self, motivo: str) -> None:
+        """Se reinicia sola (como mucho una vez cada 12 h) y avisa a Dani de por qué."""
+        if time.time() - self.e.get("vigilante_reinicio_t", 0) < 12 * 3600:
+            self.log(f"nexus: vigilante: {motivo} (ya me reinicié hace poco: solo aviso)")
+            self.avisar(f"⚠️ Athena: {motivo}. Ya me reinicié hace menos de 12 h; míralo cuando puedas.")
+            return
+        self.e["vigilante_reinicio_t"] = time.time()
+        self._guardar()
+        self.log(f"nexus: vigilante: {motivo}; me reinicio")
+        self.avisar(f"🔧 Athena: {motivo}. Me reinicio sola para arreglarlo (1-2 minutos).")
+        import subprocess
+        reiniciar = Path.home() / "jarvis" / "reiniciar.sh"
+        if reiniciar.exists():
+            subprocess.Popen(["setsid", "nohup", "bash", str(reiniciar)], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+
+    def _vigilante(self) -> None:
+        """Cada 20 min: que la rutina siga viva y que lo que toca publicar salga. Si no, se repara (reinicio) y avisa;
+        si algo falla 3 veces seguidas, avisa una vez con el motivo."""
+        time.sleep(1200)
+        while True:
+            try:
+                ahora = time.time()
+                lat = getattr(self, "_latido", ahora)
+                if ahora - lat > 120 * 60:                   # (hay pasos largos: vídeos, Kaggle…)
+                    self._reiniciar_athena(f"la rutina de publicar lleva {int((ahora - lat) / 60)} min parada")
+                hhmm, hoy = time.strftime("%H:%M"), time.strftime("%Y-%m-%d")
+                if "11:00" <= hhmm <= "23:40" and self.e.get("auto_publicar", True):
+                    redes = set(self.redes_conectadas())
+                    limite = time.strftime("%H:%M", time.localtime(ahora - 75 * 60))
+                    atascadas = [c for c in self.e.get("cola", []) if c.get("estado") == "pendiente"
+                                 and c.get("dia") == hoy and c.get("red") in redes and not c.get("publicando")
+                                 and (c.get("hora") or "99") <= limite and self._aprobado(c) and not c.get("error")]
+                    pubs = [c.get("publicado_t", "") for c in self.e.get("cola", []) if c.get("estado") == "publicado"]
+                    ultima = max(pubs) if pubs else ""
+                    hace6 = time.strftime("%Y-%m-%d %H:%M", time.localtime(ahora - 6 * 3600))
+                    if atascadas and ultima < hace6:
+                        self._reiniciar_athena(f"{len(atascadas)} publicaciones de hoy no salen y no publico nada "
+                                               "desde hace más de 6 h")
+                avisados = self.e.setdefault("vigilante_avisados", [])
+                for c in self.e.get("cola", []):
+                    if (c.get("dia") == hoy and c.get("estado") == "pendiente" and c.get("intentos", 0) >= 3
+                            and c.get("id") not in avisados):
+                        avisados.append(c.get("id"))
+                        self.avisar(f"⚠️ Athena: {REDES.get(c['red'], {}).get('nombre', c['red'])} falla 3 veces con "
+                                    f"«{c.get('tipo')}» de las {c.get('hora')}: {str(c.get('error', ''))[:160]}")
+                del avisados[:-60]
+            except Exception as ex:
+                self.log(f"nexus: vigilante: {ex!r}"[:200])
+            time.sleep(1200)
+
+    # ---------------------------------------------------------------- horas que se ajustan solas (24/12/2026)
+    def horas_reel(self) -> list[str]:
+        h = self.e.get("horas_reel_auto")
+        return h if isinstance(h, list) and len(h) == 2 else list(HORAS_REEL)
+
+    def _ajustar_horas(self) -> None:
+        """Una vez por semana: las 2 horas de los reels pasan a las que mejor han funcionado en Instagram (alcance de
+        sus reels por hora). Hace falta un mínimo de datos; si no, se quedan las de siempre."""
+        if time.time() - self.e.get("horas_ajuste_t", 0) < 7 * 86400:
+            return
+        self.e["horas_ajuste_t"] = time.time()
+        filas = [f for f in self.e.get("rendimiento", []) if f.get("tipo") == "REELS"
+                 and str(f.get("hora", "")).isdigit() and f.get("puntos") is not None]
+        if len(filas) < 10:
+            self._guardar()
+            return
+        por_hora: dict = {}
+        for f in filas:
+            h = int(f["hora"])
+            if 12 <= h <= 23:
+                por_hora.setdefault(h, []).append(float(f["puntos"]))
+        orden = sorted(por_hora, key=lambda h: -sum(por_hora[h]) / len(por_hora[h]))
+        elegidas = []
+        for h in orden:
+            if all(abs(h - x) >= 3 for x in elegidas):
+                elegidas.append(h)
+            if len(elegidas) == 2:
+                break
+        if len(elegidas) < 2:
+            self._guardar()
+            return
+        nuevas = [f"{h:02d}:{40 if h < 23 else 15:02d}" for h in sorted(elegidas)]
+        if nuevas != self.horas_reel():
+            self._diario("ajuste", f"Horas de los reels ajustadas a sus datos: {' y '.join(nuevas)} "
+                                   f"(antes {' y '.join(self.horas_reel())})")
+            self.log(f"nexus: horas de reels ajustadas: {nuevas}")
+        self.e["horas_reel_auto"] = nuevas
+        self._guardar()
+
     def _rutina_diaria(self) -> None:
         """Cada día a partir de las 10:00 prepara el plan; cada media hora mira comentarios de YouTube."""
         time.sleep(180)
         while True:
+            self._latido = time.time()                      # 24/12: el vigilante mira que esta rutina siga viva
             try:
                 hoy = time.strftime("%Y-%m-%d")
                 if self._ritmo() and self.e.get("id", {}).get("biblia"):
@@ -4258,6 +4351,7 @@ class Nexus:
                 self._lora_rutina()
                 self._tiktok_rutina()
                 self._informe_rutina()
+                self._ajustar_horas()
                 self._fotos_kaggle_rutina()                     # Kaggle primero: son comprobaciones rápidas
                 self._canciones_rutina()
                 self._asmr_rutina()

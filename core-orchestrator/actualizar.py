@@ -5,7 +5,7 @@
 - OmniRoute (npm) y Ollama (GitHub): se compara la versión instalada con la última publicada.
 - Antes de tocar el entorno de Python se copia entero y se prueba que todo carga (numpy, OpenCV, whisper, Piper…).
   Si algo falla, se vuelve a la copia. Se guardan las dos últimas copias.
-- Cada semana lo comprueba solo y, si hay algo, te avisa por Telegram (no instala nada sin que lo pidas).
+- Cada semana lo comprueba solo y te avisa; una vez al mes (de madrugada) aplica solo lo seguro (24/12/2026).
 
 Órdenes: «busca actualizaciones del asistente», «actualiza el asistente» (con confirmación),
 «qué versiones tienes».
@@ -211,10 +211,41 @@ class Actualizador:
                         info = self.comprobar()
                         if info["pip_menores"] or info["omniroute"] or info["ollama"]:
                             self.avisar("🔄 " + self.resumen(info))
+                    self._mensual()
                 except Exception as e:
                     self.log(f"actualizar: no he podido comprobar: {e!r}")
                 time.sleep(6 * 3600)
         threading.Thread(target=bucle, daemon=True).start()
+
+    def _mensual(self) -> None:
+        """24/12/2026 (Dani: «que todo lo haga sola»): una vez al mes, de madrugada (3-5 h), aplica sola lo seguro
+        (cambios menores de Python, OmniRoute y Ollama) con copia cifrada antes; lo de Python con copia del entorno y
+        prueba, y si falla vuelve atrás. Luego se reinicia para usar lo nuevo y avisa por Telegram de lo que hizo."""
+        cfg = leer_config()
+        ult = cfg.get("componentes_aplicados")
+        if ult and dt.datetime.now() - dt.datetime.fromisoformat(ult) < dt.timedelta(days=30):
+            return
+        if not 3 <= dt.datetime.now().hour < 5 or self._ocupado.locked():
+            return
+        info = self.comprobar()
+        guardar_config(componentes_aplicados=dt.datetime.now().isoformat(timespec="minutes"))
+        if not (info["pip_menores"] or info["omniroute"] or info["ollama"]):
+            self.log("actualizar: revisión mensual, todo al día")
+            return
+        try:                                                    # copia cifrada (restic) antes de tocar nada
+            import copias
+            copias.copia()
+        except Exception as e:
+            self.log(f"actualizar: copia previa no hecha ({e!r}); sigo solo con la copia del entorno")
+        texto = self.aplicar(info).replace(" Reinicio el asistente para usar lo nuevo cuando me digas «reinicia el "
+                                           "asistente».", "")
+        self.log(f"actualizar (mensual): {texto}")
+        self.avisar("🔄 Actualización mensual hecha sola: " + texto)
+        if info["pip_menores"] and "vuelto" not in texto:
+            reiniciar = INSTALACION / "reiniciar.sh"
+            if reiniciar.exists():                               # para cargar los paquetes nuevos
+                subprocess.Popen(["setsid", "nohup", "bash", str(reiniciar)], stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
 
     # ------------------------------------------------------------------ órdenes
     def manejar(self, peticion: str) -> Respuesta | None:
