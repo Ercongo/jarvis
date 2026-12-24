@@ -288,6 +288,52 @@ ESTILOS_DANI = {
               "robe over elegant pyjamas, fully covered; soft warm sunset light through a window casting gentle "
               "shadows; rich warm colours, natural sheen on the skin, voluminous textured hair; shot on an 85mm lens."},
 }
+# 24/12/2026, Dani: lo aprovechable de su lista «sensual» para los días normales (sin lencería ni transparencias)
+ESTILOS_DANI["glamour con carácter"] = {
+    "franjas": ("tarde", "noche"),
+    "es": "glamour con carácter: mirada directa e intensa a cámara, retrato de tres cuartos, luz de cine con contraste y "
+          "fondo oscuro o desenfocado; looks elegantes: vestido largo de satén negro por un pasillo con luz tenue, blazer "
+          "oversize negro en un balcón con luces de ciudad, look de cuero negro, vestido burdeos frente al espejo o, en "
+          "Nochevieja, minivestido de lentejuelas plateadas",
+    "en": "Glamour editorial with attitude: direct intense eye contact with the camera, three-quarter portrait, "
+          "cinematic high-contrast lighting, dark or blurred background so she is the only focus; elegant looks such as "
+          "a long black satin dress in a dimly lit hallway, an oversized black blazer on a balcony with city lights, an "
+          "all-black leather look, or a burgundy dress in front of a mirror; fully covered, no lingerie, no sheer fabric; "
+          "shot on an 85mm lens at f/1.8."}
+# 24/12/2026, Dani: un día a la semana, fotos sensuales (lencería de moda, satén, boudoir elegante) SOLO para Instagram y
+# Facebook. Dentro de las normas de Meta: nada de desnudos ni pezones o zonas íntimas visibles; se revisa cada foto.
+SENSUAL = NX / "sensual"
+SENSUAL_PROMPTS = [
+    "standing on a city street at night, wearing a black lace bodysuit with strategic cutouts at the ribs worn as a top, "
+    "low-rise black tailored trousers, thin straps slipping off one shoulder, intense confident gaze at the camera, "
+    "cinematic light and shadow from the city lights",
+    "three-quarter portrait in a black structured lace bustier worn as a top under an open oversized black blazer, one "
+    "shoulder slightly bare, seductive mysterious look, soft warm studio light with delicate shadows on the neck",
+    "lying on her side on white silk sheets in a luxurious bed, wearing a glossy black satin slip dress with thin straps, "
+    "one leg bent, hair spread on the pillow, dreamy soft expression, soft morning window light, elegant boudoir mood",
+    "standing in front of a mirror in an intimate room, wearing a bias-cut burgundy silk slip dress with thin straps and "
+    "a deep neckline, looking at the camera through the mirror, warm soft boudoir light",
+    "seen from behind looking over her shoulder with a subtle dangerous smile, black satin dress with a very deep open "
+    "back showing her spine, long hair down her back, dramatic side light",
+    "standing at a window at sunset, back to the camera, black satin dress with a deep open back, one hand on her hip, "
+    "warm golden side light highlighting her curves",
+    "reclining on a dark velvet sofa in a lace corset and stockings, one leg bent, warm lamp light, classic elegant "
+    "boudoir photo, rich textures of lace and velvet",
+    "close-up of her face and neckline, black lace bodysuit, big intense eyes looking straight into the camera, glossy "
+    "lips slightly parted, soft studio light with gentle side light on the neck",
+    "standing on a night balcony with city lights behind her, black lace bodysuit under an open oversized black blazer "
+    "moving in the wind, powerful direct gaze",
+    "power pose, one hand on her hip, body slightly arched, black lace bodysuit with asymmetric cutouts and a low-rise "
+    "black skirt, high-contrast studio light, defiant attractive look",
+    "three-quarter portrait in a black leather bustier with a front zipper and low-rise black leather trousers, dark "
+    "feminine style, dramatic lighting, direct seductive gaze",
+    "close-up in a champagne tulle and organza dress with sheer panels only at the waist and lower back, opaque lining "
+    "at the chest, warm sunset light glowing on her skin",
+]
+SENSUAL_LIMITE = ("Tasteful sensual fashion editorial for Instagram, adult woman, confident and elegant. No nudity: "
+                  "nipples, breasts and intimate areas fully covered by opaque fabric, nothing see-through over them, "
+                  "no topless, no sexual act.")
+
 PALABRAS_REALISMO = ("realistic skin texture with visible pores, subsurface scattering, fabric texture, shallow depth "
                      "of field, natural bokeh, cinematic lighting")
 HORAS_VIDEO = ["12:15", "18:15", "18:45"]       # sin pisar las 4 fotos (9-10, 13:30-14:30, 19:30-21, 22-23)
@@ -1516,6 +1562,19 @@ class Nexus:
             self._en_hilo("ranking", lambda: self.avisar("Asuka: " + self.reel_fotos(publicar=not prueba, ranking=True)))
             return Respuesta("Monto un ranking «Top 5» con sus fotos en 3D, texto en pantalla y una de sus canciones. "
                              "Te aviso.")
+        if re.search(r"\b(dia|fotos?) sensual(es)?\b", t):                      # 24/12: día sensual
+            dias = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"]
+            if re.search(r"\b(quita|sin|apaga|desactiva|no)\b", t):
+                self.e["sensual_activo"] = False
+                self._guardar()
+                return Respuesta("Quitado el día sensual: ninguna foto de lencería ni boudoir.")
+            m = re.search(r"\b(" + "|".join(dias) + r")\b", t)
+            if m:
+                self.e["dia_sensual"], self.e["sensual_activo"] = dias.index(m.group(1)), True
+                self._guardar()
+            dia = dias[int(self.e.get("dia_sensual", 5))]
+            return Respuesta((f"Día sensual: los {dia} (3 fotos esa noche; la de la tarde va solo a Instagram y "
+                              "Facebook)." if self.e.get("sensual_activo", True) else "El día sensual está quitado."))
         if re.search(r"\bcumplea[nñ]os de asuka\b|\basuka (cumple|naci[oó])\b", t):   # 24/12: fiestas
             meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
                      "noviembre", "diciembre"]
@@ -2898,6 +2957,42 @@ class Nexus:
         mes = (h + l_ - 7 * m + 90) // 25
         return datetime.date(anio, mes, (h + l_ - 7 * m + 33 * mes + 19) % 32)
 
+    def dia_sensual(self) -> bool:
+        """24/12/2026: el día de la semana de las fotos sensuales (sábado por defecto), salvo días grandes de fiesta."""
+        if not self.e.get("sensual_activo", True):
+            return False
+        if time.localtime().tm_wday != int(self.e.get("dia_sensual", 5)):
+            return False
+        f = self.fiesta()
+        return not (f and f["grande"])
+
+    def _sin_desnudo(self, ruta: Path) -> str:
+        """Control extra de las fotos sensuales: «» si vale; el motivo si se ve desnudo o no se ha podido revisar."""
+        try:
+            from nexus_telegram import foto_dataurl
+            ver = getattr(self.cerebro, "ver_rotando", None) or self.cerebro.ver
+            r = ver(foto_dataurl(ruta), "Revisas fotos para Instagram. Devuelve SOLO JSON.",
+                    "¿Se ven pezones, genitales, pecho desnudo, nalgas desnudas o tela transparente sobre esas zonas? "
+                    "¿Parece menor de edad? JSON: {\"desnudo\": true/false, \"menor\": true/false}", max_tokens=80)
+            m = re.search(r"\{.*\}", str(r), re.S)
+            d = json.loads(m.group(0)) if m else {}
+        except Exception as ex:
+            return f"sin revisar ({str(ex)[:60]})"
+        if not d or "desnudo" not in d:
+            return "sin revisar"
+        if d.get("desnudo") or d.get("menor"):
+            return "desnudo o transparente en zona íntima" if d.get("desnudo") else "aspecto de menor"
+        return ""
+
+    def _foto_sensual_hoy(self) -> dict | None:
+        hoy = time.strftime("%Y-%m-%d")
+        usadas = set(self.e.get("fotos_usadas", []))
+        for x in self._indice(SENSUAL):
+            if (x.get("nueva") == hoy and x.get("apta") == "publica" and (SENSUAL / x["archivo"]).exists()
+                    and f"../sensual/{x['archivo']}" not in usadas):
+                return dict(x, archivo=f"../sensual/{x['archivo']}", sensual=True)
+        return None
+
     def fiesta(self, dia=None) -> dict | None:
         """24/12/2026: la fiesta o temporada festiva de ese día (fiestas.py), con el cumpleaños de Asuka si está puesto."""
         try:
@@ -3109,6 +3204,21 @@ class Nexus:
                     pulidas += f.parent.name == "pulidas"
                     break
                 (REF / nombre).unlink(missing_ok=True)
+            if not motivo and t.get("sensual"):             # 24/12: aparte (nada más las coge) y con control extra
+                motivo = self._sin_desnudo(REF / nombre)
+                if motivo:
+                    (REF / nombre).unlink(missing_ok=True)
+                else:
+                    SENSUAL.mkdir(parents=True, exist_ok=True)
+                    destino_s = SENSUAL / f"s{time.strftime('%Y%m%d')}_{stem}.jpg"
+                    (REF / nombre).rename(destino_s)
+                    ind_s = self._indice(SENSUAL)
+                    ind_s.append({"archivo": destino_s.name, "escena": "sensual editorial", "apta": "publica",
+                                  "momento": t.get("momento", ""), "peinado": t.get("peinado", ""),
+                                  "nueva": time.strftime("%Y-%m-%d"), "franja": "tarde", "sensual": True})
+                    self._guardar_indice(SENSUAL, ind_s)
+                    buenas += 1
+                    continue
             if motivo:
                 malas += 1
                 continue
@@ -3188,6 +3298,16 @@ class Nexus:
                                  "clima": self.temporada().get("clase", ""), "sesion": sesion})
             self.e.setdefault("franjas_hist", []).append({"escena": d.get("escena", ""), "peinado": d.get("peinado", ""),
                                                           "dia": time.strftime("%Y-%m-%d")})
+        if self.dia_sensual():                              # 24/12/2026: 3 fotos sensuales para IG y FB
+            for j, idea in enumerate(random.sample(SENSUAL_PROMPTS, 3)):
+                peinado = random.choice(PEINADOS_EN)
+                prompt = (f"photo of {nexus_lora.PALABRA}, a young woman with long deep red wavy hair and thin metal "
+                          f"glasses, {peinado}. {idea}. {SENSUAL_LIMITE} " + PALABRAS_REALISMO + ", natural skin texture "
+                          "with visible pores. " + COHERENCIA)
+                trabajos.append({"nombre": f"l{time.strftime('%m%d')}_s{j}", "prompt": prompt[:1900], "n": 1,
+                                 "semilla": random.randint(1, 10 ** 6), "franja": "tarde",
+                                 "base": nexus_lora.REFS_CARA[0], "escena": "sensual editorial", "peinado": peinado,
+                                 "momento": idea[:120], "clima": "", "sesion": "", "sensual": True})
         if not trabajos:
             return "La IA no ha escrito ninguna idea de foto (¿sin cupo de Groq?)."
         try:
@@ -3553,6 +3673,8 @@ class Nexus:
         for k, extra in (("instagram", 0), ("facebook", 4), ("x", 9), ("pinterest", 13)):
             if not d.get(k) or k in pausadas:
                 continue
+            if f.get("sensual") and k not in ("instagram", "facebook"):   # 24/12: ni Pinterest, ni X, ni TikTok
+                continue
             # 13/12/2026: 23 de sus últimas 30 publicaciones en IG eran fotos sueltas con 0,4 me gusta de media: el feed
             # de IG/FB se queda con 2 fotos al día (mediodía y tarde) y el peso pasa a reels e historias. Las fotos de
             # la mañana y la noche siguen en Pinterest (82 impresiones de media por pin), en historias y en Threads no.
@@ -3574,7 +3696,7 @@ class Nexus:
             n += 1
         try:                                                # 13/12/2026: TikTok también reparte fotos (modo foto)
             from nexus_publicar import por_buffer
-            tt = (franja == "tarde" and por_buffer("tiktok") and "tiktok" not in pausadas
+            tt = (franja == "tarde" and por_buffer("tiktok") and "tiktok" not in pausadas and not f.get("sensual")
                   and time.time() - self.e.get("tiktok_fotos_pausa", 0) > 3 * 86400)   # 21/12: 3 días si TikTok falla
         except Exception:
             tt = False
@@ -3628,7 +3750,11 @@ class Nexus:
                 self._guardar()
                 st["foto"] = self.foto_franja(franja) or ""
             f = None
-            if st.get("foto"):
+            if franja == "tarde" and self.dia_sensual():    # 24/12: el día sensual, la foto de la tarde es sensual
+                f = self._foto_sensual_hoy()
+            if f:
+                pass
+            elif st.get("foto"):
                 f = next((x for x in self._indice(REF) if x["archivo"] == st["foto"]), None)
             elif ahora >= fr["limite"]:
                 f = self._foto_de_reserva(franja)
