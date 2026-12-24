@@ -2020,7 +2020,7 @@ class Nexus:
         tend = ["#" + t["tag"] for t in (self.e.get("hashtags_tendencia") or {}).get("tags", [])][:10]
         tend_txt = (" Temas que se mueven hoy en TikTok España (úsalos solo si pegan con la foto): "
                     + ", ".join(str(x) for x in tend[:10]) + ".") if tend else ""
-        return ("CÓMO ESCRIBE: como una chica de 24 años de Sevilla en sus redes, no como una marca. Habla de lo que "
+        return (f"CÓMO ESCRIBE: como una chica de {self.edad_asuka()} años de Sevilla en sus redes, no como una marca. Habla de lo que "
                 "ha hecho hoy de verdad y de lo que se ve en la foto, con un detalle concreto (el sitio, la luz, el frío, "
                 "las luces de Navidad si es diciembre, el puente o el finde si toca). Frases cortas, a veces sin "
                 "mayúscula inicial, como mucho un emoji, alguna expresión andaluza suave (illo, qué arte, mi arma) muy de "
@@ -2032,6 +2032,16 @@ class Nexus:
                 "humor seco, directo e inteligente; opina (de juegos, series, sagas, del gimnasio, de Sevilla) y se "
                 "moja, como alguien con gustos claros. Es una creadora IA y no lo esconde si sale el tema." + seccion
                 + tend_txt + self._fiesta_txt())
+
+    def edad_asuka(self) -> int:
+        """24/12/2026: nació el 15/07/2000 (Dani); se guarda en id.nacimiento."""
+        import datetime as _dt
+        try:
+            n = _dt.date.fromisoformat(self.e["id"].get("nacimiento") or "2000-07-15")
+        except ValueError:
+            return 26
+        h = _dt.date.today()
+        return h.year - n.year - ((h.month, h.day) < (n.month, n.day))
 
     def _fiesta_txt(self) -> str:
         f = self.fiesta()
@@ -2891,7 +2901,9 @@ class Nexus:
     def fiesta(self, dia=None) -> dict | None:
         """24/12/2026: la fiesta o temporada festiva de ese día (fiestas.py), con el cumpleaños de Asuka si está puesto."""
         try:
-            return _fiestas.fiesta(dia, cumple=self.e["id"].get("cumple", ""))
+            nac = self.e["id"].get("nacimiento", "")
+            edad = ((dia or __import__("datetime").date.today()).year - int(nac[:4])) if nac[:4].isdigit() else 0
+            return _fiestas.fiesta(dia, cumple=self.e["id"].get("cumple", ""), edad=edad)
         except Exception as ex:
             self.log(f"nexus: calendario de fiestas: {ex!r}")
             return None

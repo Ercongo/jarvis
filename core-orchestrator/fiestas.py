@@ -112,7 +112,7 @@ NAVIDAD_EN = ("Christmas season in Seville, Spain: Christmas lights in the stree
 MUSICA_NAVIDAD = ("villancico_flamenco", "pop_navideno")
 
 
-def fiesta(dia: dt.date | None = None, cumple: str = "") -> dict | None:
+def fiesta(dia: dt.date | None = None, cumple: str = "", edad: int = 0) -> dict | None:
     dia = dia or dt.date.today()
     a, m, d = dia.year, dia.month, dia.day
     p = pascua(a)
@@ -126,7 +126,8 @@ def fiesta(dia: dt.date | None = None, cumple: str = "") -> dict | None:
         return _f("el cumpleaños de Asuka", True,
                   "es SU cumpleaños: lo celebra con sus seguidores, les da las gracias por estar ahí y les pregunta cómo "
                   "lo celebrarían ellos", "tarta con velas, globos, confeti, ella sonriendo",
-                  "birthday celebration: cake with candles, balloons, confetti", "¡Hoy es mi cumple! 🎂", ("cumple",),
+                  "birthday celebration: cake with candles, balloons, confetti",
+                  f"¡Hoy cumplo {edad}! 🎂" if edad else "¡Hoy es mi cumple! 🎂", ("cumple",),
                   "su cumpleaños: un año más subiendo de nivel")
     if m == 12 and d == 24:
         return _f("Nochebuena", True, "felicita la Nochebuena a sus seguidores y les desea una noche bonita con los "
