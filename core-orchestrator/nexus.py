@@ -39,6 +39,7 @@ from shutil import copy as shutil_copy
 from herramientas import abrir_web, normalizar
 from perfil import DATOS
 from sistema import Respuesta
+import fiestas as _fiestas                      # 24/12/2026: calendario de fiestas de Asuka
 
 NX = DATOS / "nexus"
 ESTADO = NX / "estado.json"
@@ -400,6 +401,9 @@ GENEROS = {
                           "catchy sung chorus, cinematic build-ups", "bpm": 140,
                 "look": "épica urbana: chaqueta oscura, pelo al viento; azotea de noche con luces de la ciudad"},
 }
+
+GENEROS_NORMALES = tuple(GENEROS)                      # los de siempre (rotan todo el año)
+GENEROS.update(_fiestas.GENEROS_FIESTA)                 # 24/12/2026: villancicos, sevillanas, marchas… solo en su época
 
 # 27/11/2026, Dani: los temas, de videojuegos y anime. La canción habla del mundo del juego o del anime con sus propias
 # palabras (nada de copiar letras ni openings), y el título es propio, sin la marca.
@@ -1512,6 +1516,31 @@ class Nexus:
             self._en_hilo("ranking", lambda: self.avisar("Asuka: " + self.reel_fotos(publicar=not prueba, ranking=True)))
             return Respuesta("Monto un ranking «Top 5» con sus fotos en 3D, texto en pantalla y una de sus canciones. "
                              "Te aviso.")
+        if re.search(r"\bcumplea[nñ]os de asuka\b|\basuka (cumple|naci[oó])\b", t):   # 24/12: fiestas
+            meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+                     "noviembre", "diciembre"]
+            m = re.search(r"\b(\d{1,2})\s+de\s+(" + "|".join(meses) + r")\b", t)
+            if m:
+                self.e["id"]["cumple"] = f"{meses.index(m.group(2)) + 1:02d}-{int(m.group(1)):02d}"
+                self._guardar()
+                return Respuesta(f"Apuntado: el cumpleaños de Asuka es el {int(m.group(1))} de {m.group(2)}. Ese día "
+                                 "lo celebrará con sus seguidores.")
+            c = self.e["id"].get("cumple")
+            return Respuesta(f"El cumpleaños de Asuka es el {c[3:]}/{c[:2]}." if c else
+                             "Aún no tiene cumpleaños. Dime «nexus, el cumpleaños de Asuka es el 3 de marzo».")
+        if re.search(r"\bfelicita\w*\b.*\b(fiestas?|navidad|nochebuena|nochevieja|a[nñ]o|reyes|feria|seguidores)\b"
+                     r"|\bfelicitaci[oó]n\b", t):
+            return Respuesta(self.felicitar_ahora())
+        if re.search(r"\bqu[eé] fiesta (toca|es hoy|hay)\b|\bpr[oó]ximas? fiestas?\b|\bcalendario de fiestas\b", t):
+            import datetime as _dt
+            lineas, d0 = [], _dt.date.today()
+            for i in range(0, 120):
+                f = self.fiesta(d0 + _dt.timedelta(days=i))
+                if f and f["grande"] and (not lineas or not lineas[-1].endswith(f["nombre"])):
+                    lineas.append(f"{(d0 + _dt.timedelta(days=i)).strftime('%d/%m')}: {f['nombre']}")
+            hoy_f = self.fiesta()
+            return Respuesta(("Hoy: " + (hoy_f["nombre"] + (" (día grande)" if hoy_f["grande"] else "") if hoy_f
+                                         else "nada especial")) + ". Próximas: " + "; ".join(lineas[:10]) + ".")
         if re.search(r"\b(sonidos?|efectos de sonido|freesound|whoosh)\b", t):     # 17/12
             import nexus_sonidos
             if re.search(r"\b(quita|sin|apaga|desactiva)\b", t):
@@ -1828,10 +1857,20 @@ class Nexus:
         mov = [c for c in self.e.get("cola", []) if c.get("origen") == "movimiento" and c.get("estado") == "publicado"
                and c.get("dia", "") >= ayer and (NX / c.get("archivo", "")).exists()]
         out, clip_usado = [], False
+        fi = self.fiesta()
+        felicita = bool(fi and fi["grande"] and fi["rotulo"]) and not any(
+            c.get("felicitacion") for c in cola if c.get("dia") == hoy)
         for hora in self.HORAS_HISTORIA:
             if hora < desde or hora[:2] in hechas:
                 continue
             h = None
+            if felicita:                                    # 24/12: la primera historia del día festivo, felicitando
+                h = self._foto_de_fiesta(usadas, fi)
+                if h:
+                    tarjeta = self._tarjeta_fiesta(REF / h["archivo"], fi["rotulo"], hoy)
+                    if tarjeta:
+                        h = {"archivo": "", "rel": str(tarjeta.relative_to(NX)), "felicitacion": True}
+                        felicita = False
             if mov and not clip_usado and random.random() < 0.5:
                 h, clip_usado = {"archivo": "", "rel": mov[-1]["archivo"]}, True
             for _ in range(4):                              # solo fotos aptas para publicar
@@ -1848,8 +1887,106 @@ class Nexus:
                             "red": red_h, "tipo": "historia", "plan_auto": True, "origen": "historia",
                             "archivo": h.get("rel") or f"referencias/{h['archivo']}", "texto": "(historia: sin texto)",
                             "hora": f"{m // 60:02d}:{m % 60:02d}", "estado": "pendiente",
+                            "felicitacion": bool(h.get("felicitacion")),
                             "aprob": {"lote": "historia", "estado": "aprobado", "t": time.time()}})
         return out
+
+    FIESTA_RX = {"navidad": r"christmas|xmas|navid|tree|lights|luces|sweater|jersey|gift|regalo|winter|invierno|scarf|"
+                            r"bufanda|coat|abrigo|cozy|manta|blanket",
+                 "feria": r"feria|flamenc|lantern|farolillo|caseta|dress|vestido",
+                 "verano": r"summer|verano|beach|playa|pool|piscina|sunglass|gafas de sol"}
+
+    def _foto_de_fiesta(self, usadas: set, fi: dict) -> dict | None:
+        """Una foto suya apta y de esta época que pegue con la fiesta (luces, jersey, regalos…); si no hay, la mejor apta."""
+        n = fi["nombre"].lower()
+        clave = ("navidad" if re.search(r"navid|nochebuena|nochevieja|año nuevo|reyes|inocentes|inmaculada|constituc|"
+                                        r"loreto", n) else "feria" if "feria" in n or "velá" in n else
+                 "verano" if re.search(r"verano|vacacion|salida|vuelta", n) else "")
+        cand = []
+        for _ in range(10):
+            f = self._foto_mezcla(usadas)
+            if f and f.get("apta") == "publica":
+                cand.append(f)
+                usadas.add(f["archivo"])
+        if not cand:
+            return None
+        if clave:
+            rx = self.FIESTA_RX[clave]
+            buenas = [f for f in cand if re.search(rx, " ".join(str(f.get(k) or "") for k in
+                                                                ("escena", "descripcion", "momento", "prompt")).lower())]
+            if buenas:
+                return buenas[0]
+        return cand[0]
+
+    def _tarjeta_fiesta(self, foto: Path, rotulo: str, hoy: str) -> Path | None:
+        """Historia de felicitación: su foto en vertical (fondo difuminado si no encaja) con el rótulo arriba en grande."""
+        try:
+            from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
+            W, H = 1080, 1920
+            im = ImageOps.exif_transpose(Image.open(foto)).convert("RGB")
+            fondo = ImageOps.fit(im, (W, H)).filter(ImageFilter.GaussianBlur(40))
+            fondo = Image.blend(fondo, Image.new("RGB", (W, H), (0, 0, 0)), 0.35)
+            esc = min(W / im.width, (H * 0.74) / im.height)      # deja arriba sitio para el rótulo y la firma
+            fg = im.resize((max(1, int(im.width * esc)), max(1, int(im.height * esc))), Image.LANCZOS)
+            fondo.paste(fg, ((W - fg.width) // 2, H - fg.height - int(H * 0.04)))
+            # degradado oscuro arriba para que se lea el rótulo
+            grad = Image.new("L", (1, 520))
+            for y in range(520):
+                grad.putpixel((0, y), int(200 * (1 - y / 520)))
+            fondo.paste(Image.new("RGB", (W, 520), (0, 0, 0)), (0, 0), grad.resize((W, 520)))
+            texto = "".join(ch for ch in rotulo if ord(ch) < 0x2000).strip()   # sin emojis (la fuente no los tiene)
+            fuente = None
+            for ruta in ("/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+                         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                         "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"):
+                if Path(ruta).exists():
+                    tam = 118
+                    while tam > 54:
+                        fuente = ImageFont.truetype(ruta, tam)
+                        if ImageDraw.Draw(fondo).textlength(texto, font=fuente) <= W * 0.88:
+                            break
+                        tam -= 6
+                    break
+            fuente = fuente or ImageFont.load_default()
+            d = ImageDraw.Draw(fondo)
+            ancho = d.textlength(texto, font=fuente)
+            x, y = (W - ancho) / 2, 150
+            for dx, dy in ((4, 4), (3, 3), (2, 2)):
+                d.text((x + dx, y + dy), texto, font=fuente, fill=(0, 0, 0))
+            d.text((x, y), texto, font=fuente, fill=(255, 236, 200))
+            firma = ImageFont.truetype(fuente.path, 44) if hasattr(fuente, "path") else fuente
+            f2 = "Asuka"
+            d.text(((W - d.textlength(f2, font=firma)) / 2, y + fuente.size + 22), f2, font=firma, fill=(235, 70, 70))
+            dest = NX / "fiestas" / f"{hoy}-{re.sub(r'[^a-z0-9]+', '-', normalizar(texto))[:30]}.jpg"
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            fondo.save(dest, quality=92)
+            return dest
+        except Exception as ex:
+            self.log(f"nexus: tarjeta de fiesta: {ex!r}")
+            return None
+
+    def felicitar_ahora(self) -> str:
+        """«nexus, felicita las fiestas»: una historia de felicitación ya (Instagram y página de Facebook)."""
+        fi = self.fiesta()
+        if not fi or not fi.get("rotulo"):
+            return "Hoy no hay ninguna fiesta señalada que felicitar."
+        h = self._foto_de_fiesta(set(), fi)
+        t = self._tarjeta_fiesta(REF / h["archivo"], fi["rotulo"], time.strftime("%Y-%m-%d")) if h else None
+        if not t:
+            return "No he podido preparar la felicitación (sin foto apta)."
+        hoy, base = time.strftime("%Y-%m-%d"), time.time() + 120
+        for red_h, desfase in (("instagram", 0), ("facebook", 2)):
+            self.e.setdefault("cola", []).append({
+                "id": f"{hoy}-fiesta-{red_h[:2]}-{int(time.time()) % 100000}", "dia": hoy, "red": red_h,
+                "tipo": "historia", "origen": "historia", "archivo": str(t.relative_to(NX)), "felicitacion": True,
+                "texto": "(historia: sin texto)", "hora": time.strftime("%H:%M", time.localtime(base + desfase * 60)),
+                "estado": "pendiente", "aprob": {"lote": "historia", "estado": "aprobado", "t": time.time()}})
+        self._guardar()
+        try:
+            self.enviar_foto(str(t), f"Felicitación de {fi['nombre']} lista: sale en historias en 2 minutos.")
+        except Exception:
+            pass
+        return f"Hecho: felicitación de {fi['nombre']} («{fi['rotulo']}») en historias de Instagram y Facebook en 2 minutos."
 
     def _historia_eco(self, c: dict) -> None:
         """Lo que sale en el feed de Instagram se anuncia también en historias (IG y Facebook) 10 minutos después,
@@ -1894,7 +2031,14 @@ class Nexus:
                 "hablar del tiempo si la foto no lo enseña, inventar planes que no salen en la foto. PERSONALIDAD: "
                 "humor seco, directo e inteligente; opina (de juegos, series, sagas, del gimnasio, de Sevilla) y se "
                 "moja, como alguien con gustos claros. Es una creadora IA y no lo esconde si sale el tema." + seccion
-                + tend_txt)
+                + tend_txt + self._fiesta_txt())
+
+    def _fiesta_txt(self) -> str:
+        f = self.fiesta()
+        if not f or not f["grande"]:
+            return ""
+        return (f" HOY ES {f['nombre'].upper()}: esta publicación también va de eso; {f['deseo']}. Que suene a ella, "
+                "con cariño de verdad y sin frases de tarjeta de felicitación.")
 
     def plan_del_dia(self, forzar: bool = False, solo_ella: bool = False) -> str:
         """Lo que se publica hoy en cada red: textos ya humanizados, foto o vídeo, y la hora buena."""
@@ -2744,7 +2888,32 @@ class Nexus:
         mes = (h + l_ - 7 * m + 90) // 25
         return datetime.date(anio, mes, (h + l_ - 7 * m + 33 * mes + 19) % 32)
 
+    def fiesta(self, dia=None) -> dict | None:
+        """24/12/2026: la fiesta o temporada festiva de ese día (fiestas.py), con el cumpleaños de Asuka si está puesto."""
+        try:
+            return _fiestas.fiesta(dia, cumple=self.e["id"].get("cumple", ""))
+        except Exception as ex:
+            self.log(f"nexus: calendario de fiestas: {ex!r}")
+            return None
+
     def temporada(self, dia=None) -> dict:
+        """La época de siempre (_temporada_base) más la fiesta del día: en el día grande, TODO lo de hoy va de ella."""
+        res = dict(self._temporada_base(dia))
+        f = self.fiesta(dia)
+        if not f:
+            return res
+        res["fiesta"] = f
+        if f["grande"]:
+            res["es"] += (f" HOY ES {f['nombre'].upper()}: todo lo que suba hoy (fotos, historias, vídeos y textos) va de "
+                          f"eso. En el texto, {f['deseo']}. Ambiente: {f['escena_es']}."
+                          + (" Con respeto, sin bromas ni imágenes religiosas." if f["respeto"] else ""))
+            res["en"] += (f" Today is {f['nombre']} in Seville, Spain: {f['escena_en']}.")
+        else:
+            res["es"] += f" Temporada de {f['nombre']}: {f['deseo']} ({f['escena_es']})."
+            res["en"] += f" {f['escena_en']}."
+        return res
+
+    def _temporada_base(self, dia=None) -> dict:
         """Estación, fiestas y el tiempo previsto en Sevilla (Open-Meteo, gratis, sin clave) para ese día:
         {"clase": "lluvia"|"sol"|…, "es": texto para la IA en español, "en": lo mismo en inglés para los prompts}.
         Se guarda por día: se consulta una vez."""
@@ -5118,15 +5287,21 @@ class Nexus:
     def _escribir_cancion(self, genero: str = "", tema: str = "") -> dict:
         """Letra y estilo con la fórmula: un estilo + un tema, sin repetir los de las dos últimas canciones."""
         hist = self.e.get("canciones_hist", [])
+        fi = self.fiesta()                                  # 24/12/2026: en su época, canciones de la fiesta
+        if fi and fi["musica"] and not genero and not tema:
+            usados_f = [h.get("genero") for h in hist[-4:]]
+            genero = next((g for g in fi["musica"] if g in GENEROS and g not in usados_f),
+                          fi["musica"][0] if fi["musica"][0] in GENEROS else "")
+            tema = "fiesta: " + fi["tema"]
         # 27/11/2026: variedad de verdad: el estilo que lleve más tiempo sin salir (los nuevos primero) y un tema nuevo
         usados_g = [h.get("genero") for h in hist[-16:]]
         if not genero:
-            nunca = [g for g in GENEROS if g not in usados_g]
-            genero = random.choice(nunca) if nunca else min(GENEROS, key=lambda g: (
+            nunca = [g for g in GENEROS_NORMALES if g not in usados_g]
+            genero = random.choice(nunca) if nunca else min(GENEROS_NORMALES, key=lambda g: (
                 usados_g.count(g), -max((i for i, x in enumerate(usados_g) if x == g), default=-1)))
         usados_t = {h.get("tema") for h in hist[-len(TEMAS) + 1:]}
         # 30/11/2026: la mitad de las canciones, «de personaje» (cantada por un personaje de anime o videojuego)
-        if not tema and random.random() < 0.5:
+        if not tema and random.random() < 0.5:        # (en fiesta, el tema ya viene puesto)
             usados_p = {h.get("tema") for h in hist[-len(PERSONAJES) + 1:]}
             tema = "personaje: " + random.choice([x for x in PERSONAJES if "personaje: " + x not in usados_p]
                                                  or PERSONAJES)
@@ -5140,9 +5315,13 @@ class Nexus:
         d = self._ia("Eres letrista de canciones en español de España. Devuelve SOLO JSON.",
                      f"Escribe una canción ORIGINAL para Asuka (sevillana, gamer, friki del anime, programadora y "
                      f"motera; habla de sí misma en femenino). Estilo musical: {genero} ({g['prompt']}); la letra con "
-                     f"el ritmo y el vocabulario de ese estilo. Tema ÚNICO de principio a fin: {tema}: habla de ese "
-                     "juego o anime como fan, con su mundo, sus sitios y lo que se siente jugándolo o viéndolo, con "
-                     "palabras propias. Si se nombra a sí misma, dice «Asuka» o habla en primera persona; NUNCA «la roja», "
+                     f"el ritmo y el vocabulario de ese estilo. Tema ÚNICO de principio a fin: {tema}: "
+                     + (("es una canción de esa fiesta: cómo la vive ella en Sevilla, con imágenes concretas de esos "
+                         "días, felicitando a quien la escucha; puede guiñar a su lado gamer, pero el tema es la fiesta"
+                         + (" (con mucho respeto: nada de bromas)" if fi and fi.get("respeto") else "") + ". ")
+                        if tema.startswith("fiesta:") else
+                        "habla de ese juego o anime como fan, con su mundo, sus sitios y lo que se siente jugándolo o "
+                        "viéndolo, con palabras propias. ") + "Si se nombra a sí misma, dice «Asuka» o habla en primera persona; NUNCA «la roja», "
                      "«la pelirroja» ni apodos por el color del pelo. Estructura con etiquetas en inglés entre corchetes en líneas propias: "
                      "[Intro], [Verse 1], [Pre-Chorus], [Chorus], [Verse 2], [Chorus], [Bridge], [Final Chorus], [Outro]"
                      + (" (las estrofas, rapeadas: rimas internas, flow rápido; el estribillo, cantado)" if genero == "rap" else "")
