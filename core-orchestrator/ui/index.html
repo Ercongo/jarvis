@@ -567,7 +567,9 @@ function cuadro(ahora) {
   // 17/12: en reposo no se despierta 60 veces por segundo para nada: se programa el siguiente fotograma con
   // setTimeout; tras 1 min sin actividad, 2 imágenes por segundo, y tras 5 min, una cada 2 segundos
   const parado = ahora - ultimaActividad;
-  const fps = !quieto ? 20 : (parado > 300000 ? 0.5 : parado > 60000 ? 2 : 6);
+  // 29/12: si se queda en «escuchando» o «pensando» sin que llegue nada (tras un reinicio pasaba), también baja
+  const fps = !quieto ? (parado > 120000 ? 2 : parado > 30000 ? 6 : 20)
+                      : (parado > 300000 ? 0.5 : parado > 60000 ? 2 : 6);
   if (ahora - ultimo < 1000 / fps - 3) { siguiente(fps, ahora); return; }
   const dtS = Math.min(0.1, (ahora - ultimo) / 1000); ultimo = ahora;
   const obj = ESTADOS[estado];

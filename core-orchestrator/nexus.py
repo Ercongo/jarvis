@@ -850,8 +850,8 @@ class Nexus:
                              + "Si me dices qué falla exactamente (cara, manos, movimiento, fondo), lo corrijo antes.")
         # 30/11/2026: «revisa las imágenes que no se parezcan a Asuka o tengan fallos y elimínalas» llegaba al cerebro
         # general («¿dónde están guardadas?», «eso no lo sé hacer»). Ahora va directo, con o sin «nexus».
-        if (re.search(r"\b(revisa|elimina|borra|limpia|quita|aparta|repasa)\w*", t)
-                and re.search(r"\b(fotos?|imagen(es)?|videos?|clips?|material)\b", t)
+        if (re.search(r"\b(revisa|elimina|borra|limpia|limpie|quita|aparta|repasa|descarta)\w*", t)
+                and re.search(r"\b(fotos?|imagen(es)?|imagenes|videos?|clips?|material)\b", t)
                 and re.search(r"\b(asuka|parezca\w*|fallos?|errores|malas?|raras?)\b", t)):
             self._diario("tu", texto)
             self._en_hilo("limpiar material", lambda: "Asuka: " + self.limpiar_material())
@@ -1909,6 +1909,10 @@ class Nexus:
         mezcla = self.e.get("mezcla") or MEZCLA
         recientes = set(self.e.get("fotos_usadas", [])[-25:]) | usadas
         todas, _ = self._material(("publica", "revisar", "no"))
+        # 29/12/2026: el feed perdía su foto de mediodía casi a diario («ese mismo archivo ya está publicado»): se
+        # elegía una foto usada hace más de 25 publicaciones. Las ya publicadas en el feed no vuelven a salir.
+        ya = self._fotos_publicadas()
+        todas = [f for f in todas if Path(f["archivo"]).stem not in ya] or []
         de_ahora = [f for f in todas if self._de_temporada(f)]
         todas = de_ahora or todas
         cats = [k for k in mezcla if mezcla[k] > 0]
@@ -1934,7 +1938,21 @@ class Nexus:
                 usadas.add(f["archivo"])
                 self.e["fotos_usadas"] = (self.e.get("fotos_usadas", []) + [f["archivo"]])[-200:]
                 return f
-        return random.choice(todas)
+        if todas:                                           # todas usadas hace poco: la que lleve más tiempo sin salir
+            orden = {a: i for i, a in enumerate(self.e.get("fotos_usadas", []))}
+            f = min(todas, key=lambda x: orden.get(x["archivo"], -1))
+            usadas.add(f["archivo"])
+            self.e["fotos_usadas"] = (self.e.get("fotos_usadas", []) + [f["archivo"]])[-200:]
+            return f
+        return None
+
+    def _fotos_publicadas(self) -> set[str]:
+        """Fotos (por nombre base) que ya han salido en el feed de alguna red: no se repiten. Las historias no cuentan."""
+        out = set(self.e.get("fotos_feed_publicadas", []))
+        for c in self.e.get("cola", []):
+            if c.get("estado") == "publicado" and c.get("tipo") == "foto" and not c.get("error"):
+                out.add(Path(c.get("archivo", "")).name.split(".")[0])
+        return out
 
     HORAS_HISTORIA = ("09:40", "14:10", "19:25", "22:20")   # 13/12/2026: las horas con más gente mirando historias
 
@@ -2505,12 +2523,15 @@ class Nexus:
                    and x.get("archivo") == c.get("archivo")
                    and (x.get("tipo") == "historia") == (c.get("tipo") == "historia")   # un Reel puede ir también a historia
                    for x in self.e.get("cola", [])):
-                c["estado"] = "publicado"
+                c["estado"], c["motivo"] = "descartado", "repetida: ya salió en esa red"
                 self._guardar()
                 raise RuntimeError("ese mismo archivo ya está publicado en esa red")
             c["publicando"] = time.time()
         try:
             self._publicar_de_verdad(c)
+            if c.get("tipo") == "foto" and c.get("estado") == "publicado":
+                st = Path(c.get("archivo", "")).name.split(".")[0]
+                self.e["fotos_feed_publicadas"] = (self.e.get("fotos_feed_publicadas", []) + [st])[-600:]
         finally:
             c.pop("publicando", None)
             self._guardar()
@@ -3618,7 +3639,9 @@ class Nexus:
     def _foto_de_reserva(self, franja: str) -> dict | None:
         """Si hoy no se ha podido crear (sin cupo), una suya que pegue con la franja y no se haya publicado."""
         usadas = set(self.e.get("fotos_usadas", []))
+        ya = self._fotos_publicadas()                   # 29/12: nunca una que ya salió en el feed
         fotos, _ = self._material()
+        fotos = [f for f in fotos if Path(f["archivo"]).stem not in ya]
         patron = {"mañana": r"morning|sunrise|window|bed|yoga|gym|walk",
                   "mediodía": r"street|shopping|park|river|plaza|day|sun|walk|field",
                   "noche": r"night|gaming|neon|sofa|bed|city|concert|moto"}.get(
@@ -3826,6 +3849,18 @@ class Nexus:
             self.log(f"nexus: exprimir cupo, clips: {(txt or 'sin cupo')[:90]}")
         self._guardar()
 
+    def _hora_sin_video(self, dia: str, preferida: str) -> str | None:
+        """Una hora de ese día a 2 h 30 min o más de cualquier otro vídeo (reel incluido); None si no cabe."""
+        def m(h):
+            return int(h[:2]) * 60 + int(h[3:5])
+        otros = [m(c["hora"]) for c in self.e.get("cola", []) if c.get("dia") == dia and c.get("tipo") == "video"
+                 and c.get("estado") in ("pendiente", "publicado") and re.match(r"\d\d:\d\d", str(c.get("hora", "")))]
+        ahora = time.strftime("%H:%M") if dia == time.strftime("%Y-%m-%d") else "00:00"
+        for h in [preferida] + [x for x in HORAS_VIDEO + ["21:15", "16:10", "12:45"] if x != preferida]:
+            if h > ahora and all(abs(m(h) - o) >= 150 for o in otros):
+                return h
+        return None
+
     def _dias_con_video(self) -> set[str]:
         return {c["dia"] for c in self.e.get("cola", []) if c.get("tipo") == "video"
                 and c.get("origen") in ("movimiento", "narrado", "video_dia", "momento")
@@ -3857,6 +3892,12 @@ class Nexus:
         dia = datetime.date.today()
         while dia.isoformat() in ya or (dia == datetime.date.today() and time.strftime("%H:%M") > hora):
             dia += datetime.timedelta(days=1)
+        if origen != "reel":                             # 29/12: el edit y el reel salían a 5 min uno del otro
+            hora_ok = self._hora_sin_video(dia.isoformat(), hora)
+            while hora_ok is None:
+                dia += datetime.timedelta(days=1)
+                hora_ok = self._hora_sin_video(dia.isoformat(), hora)
+            hora = hora_ok
         for i, red in enumerate(REDES_VIDEO.get(origen) or
                                 REDES_VIDEO["musical" if origen in ("videoclip", "musical") else "normal"]):
             h = time.strftime("%H:%M", time.localtime(time.mktime(time.strptime(f"{dia} {hora}", "%Y-%m-%d %H:%M"))
@@ -4029,6 +4070,24 @@ class Nexus:
         except Exception:
             return 0
 
+    @staticmethod
+    def _json_vista(r) -> dict | None:
+        """El JSON de una respuesta de visión; si viene roto o cortado, al menos «vale» y «fallos» sueltos."""
+        txt = r or ""
+        m = re.search(r"\{.*\}", txt, re.S)
+        if m:
+            try:
+                return json.loads(m.group(0))
+            except ValueError:
+                pass
+        v = re.search(r'"?vale"?\s*:\s*(true|false)', txt, re.I)
+        if not v:
+            return None
+        f = re.search(r'"?fallos"?\s*:\s*"([^"]*)', txt)
+        n = re.search(r'"?manos"?\s*:\s*(\d+)', txt)
+        return {"vale": v.group(1).lower() == "true", "fallos": f.group(1) if f else "", "manos": int(n.group(1)) if n else 0,
+                "manos_de_ella": int(n.group(1)) if n else 0}
+
     def _foto_incoherente(self, ruta: Path, escena: str = "") -> str | None:
         """Control de realismo de una foto ya hecha: '' si vale; si no, el fallo (manos o brazos de más, objetos que no
         pintan nada en la escena o mal colocados, cosas fundidas o flotando, letras sin sentido). None si la visión no
@@ -4054,7 +4113,15 @@ class Nexus:
                 "hecha con un móvil o parece claramente generada por IA (piel de plástico, brillo irreal)? JSON: "
                 "{\"manos\": número de manos visibles, \"manos_de_ella\": número, \"vale\": true o false, "
                 "\"fallos\": \"en español, corto; vacío si vale\"}", max_tokens=400)
-            d = json.loads(re.search(r"\{.*\}", r or "", re.S).group(0))
+            d = self._json_vista(r)
+            if d is None:                               # 29/12: a veces Gemini corta la respuesta o no pone llaves
+                r = ver(foto_dataurl(ruta, 640), "Devuelve SOLO un objeto JSON, sin nada más.",
+                        "¿Esta foto tiene fallos de IA (manos o dedos de más, objetos fundidos o absurdos, letras sin "
+                        "sentido, piel de plástico)? JSON: {\"manos\": n, \"manos_de_ella\": n, \"vale\": true/false, "
+                        "\"fallos\": \"corto, en español\"}", max_tokens=250)
+                d = self._json_vista(r)
+            if d is None:
+                raise ValueError("la vista no ha devuelto JSON")
         except Exception as ex:
             if time.time() - getattr(self, "_aviso_vista", 0) > 900:   # una línea cada 15 min, no una por foto
                 self._aviso_vista = time.time()
@@ -4102,10 +4169,52 @@ class Nexus:
                     c["estado"], c["motivo"] = "descartado", "foto con fallos (repaso)"
             self._guardar()
         revisadas = sum(1 for r in ind if r.get("apta") == "publica" and r.get("kaggle"))
-        self.log(f"nexus: repaso local: {len(malas)} a la papelera, {revisadas} generadas siguen publicables")
+        clips_malos = self._limpiar_clips(refs)
+        self.log(f"nexus: repaso local: {len(malas)} fotos y {len(clips_malos)} clips a la papelera, "
+                 f"{revisadas} fotos generadas siguen publicables")
         extra = self.revisar_fotos_hechas(dias=6, maximo=20)
-        return (f"Repaso hecho: {len(malas)} fotos a la papelera de Asuka y {revisadas} generadas siguen siendo "
-                f"publicables. {extra}")
+        lista = ""
+        if malas or clips_malos:
+            lista = "\nApartados: " + ", ".join((malas + clips_malos)[:15]) + ("…" if len(malas) + len(clips_malos) > 15 else "")
+        return (f"Repaso hecho: {len(malas)} fotos y {len(clips_malos)} vídeos a la papelera de Asuka (se pueden "
+                f"recuperar); {revisadas} fotos generadas siguen siendo publicables.{lista} {extra}")
+
+    def _limpiar_clips(self, refs: list) -> list[str]:
+        """29/12/2026 (Dani: «imágenes y vídeos que no se parezcan a Asuka o tengan fallos»): los clips con movimiento
+        hechos con IA (Wan, LTX…) se miran con los controles locales: cara (que sea ella y no cambie), manos u objetos
+        que aparecen y desaparecen, otra persona. Los grabados por Dani no se tocan. Lo malo, a la papelera de Asuka.
+        Cada clip se revisa una vez (se apunta «revisado_local»)."""
+        import shutil
+        import nexus_calidad_video as qv
+        ind = self._indice(CLIPS)
+        dest = NX / "_papelera" / time.strftime("%Y%m%d") / "clips"
+        malos, cambiado = [], False
+        for c in ind:
+            p = CLIPS / c.get("archivo", "")
+            org = str(c.get("origen", ""))
+            if (c.get("apta") != "publica" or c.get("revisado_local") or not p.exists()
+                    or "usuario" in org or "Dani" in org or not re.search(r"(?i)movimiento|wan|ltx|kling|deevid|ia", org)):
+                continue
+            con_ella = bool(re.search(r"(?i)\b(ella|asuka|she|woman|her)\b", str(c.get("escena", ""))))
+            try:
+                r = qv.revisar(p, refs if con_ella else None)
+            except Exception as ex:
+                self.log(f"nexus: repaso de {p.name}: {ex!r}"[:200])
+                continue
+            c["revisado_local"] = time.strftime("%Y-%m-%d")
+            cambiado = True
+            if not r.get("ok"):
+                if len(malos) >= 30:                        # tope por pasada: si salen tantos, que lo mire Dani
+                    c.pop("revisado_local", None)
+                    break
+                dest.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(p), str(dest / p.name))
+                c["apta"], c["fallo"] = "descartada", "; ".join(r.get("motivos") or [])[:160]
+                malos.append(p.name)
+            time.sleep(1)                                   # sin acaparar el procesador
+        if cambiado:
+            self._guardar_indice(CLIPS, ind)
+        return malos
 
     def revisar_fotos_hechas(self, dias: int = 4, maximo: int = 30, avisar: bool = False) -> str:
         """Control de realismo: las fotos creadas en los últimos días y TODAS las referencias de la carpeta de Dani (que

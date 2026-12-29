@@ -46,6 +46,20 @@ from pathlib import Path
 
 import numpy as np
 
+# 29/12/2026: PyAV 15+ ya no acepta «metadata_errors» y faster-whisper 1.2.1 se lo sigue pasando al abrir un audio:
+# la letra de los videoclips y los subtítulos fallaban («open() got an unexpected keyword argument»). Se quita aquí.
+try:
+    import av as _av
+    _av_open = _av.open
+    if not getattr(_av_open, "_athena", False):
+        def _av_open_compat(*a, **k):
+            k.pop("metadata_errors", None)
+            return _av_open(*a, **k)
+        _av_open_compat._athena = True
+        _av.open = _av_open_compat
+except Exception:
+    pass
+
 import perfil
 from perfil import DATOS, INSTALACION, con_nombre
 from sistema import Sistema, VOLUMEN_SUSURRO
@@ -204,7 +218,7 @@ def es_orden_fija(texto: str) -> bool:
     # a Nexus (el cerebro las contestaba con frases vacías o lo confundía con la limpieza del ordenador)
     if (re.search(r"\b(pesim\w*|malisim\w*|horrible|fatal|cutre|no es realista|no son realistas|no se parece)\b", t)
             and re.search(r"\b(video ?clip|videos?|fotos?|imagen(es)?|clips?|cancion(es)?|reel|momento)\b", t)) \
-            or (re.search(r"\b(revisa|elimina|borra|limpia|quita|aparta|repasa)\w*", t)
+            or (re.search(r"\b(revisa|elimina|borra|limpia|limpie|quita|aparta|repasa|descarta)\w*", t)
                 and re.search(r"\b(fotos?|imagen(es)?|videos?|clips?|material)\b", t)
                 and re.search(r"\b(asuka|parezca\w*|fallos?|errores)\b", t)) \
             or re.search(r"\btik ?tok\b.*\b(conecta\w*|codigo|modo|borrador|directo|estado)\b|\blora\b|\bsky ?reels?\b|\b(clips?|videos?)\b.*\btik ?tok\b|\binforme semanal\b|\bcupo\b.*\bkaggle\b", t):
@@ -1122,7 +1136,7 @@ def preguntar_llm(historial: list[dict], max_tokens: int = 140, extra: str = "",
         "messages": [{"role": "system", "content": sistema}] + historial[-MAX_TURNOS * 2:],
         "stream": False,
         "keep_alive": RESERVA_OLLAMA,  # con 16 GB se queda cargada (sin 14 s de espera); con poca RAM, 30 min
-        "options": {"num_ctx": 2048, "temperature": temperatura, "top_p": 0.9, "repeat_penalty": 1.15,
+        "options": {"num_ctx": 4096, "temperature": temperatura, "top_p": 0.9, "repeat_penalty": 1.15,
                     "num_predict": max_tokens},
     }
     if not IA_LOCAL[0]:
@@ -1735,7 +1749,7 @@ class Jarvis:
                           "separados por una línea en blanco. Para enumeraciones usa líneas que empiecen por guion. "
                           "Sin markdown, sin asteriscos, sin almohadillas y sin comentarios tuyos antes o después."},
                          {"role": "user", "content": f"Redacta: {encargo}"}],
-            "options": {"num_ctx": 2048, "temperature": 0.6, "repeat_penalty": 1.1, "num_predict": 900},
+            "options": {"num_ctx": 4096, "temperature": 0.6, "repeat_penalty": 1.1, "num_predict": 900},
         }
         texto = ollama("/api/chat", cuerpo, timeout=900)["message"]["content"]
         return re.sub(r"[*#`]+", "", texto).strip()

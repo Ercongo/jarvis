@@ -110,10 +110,21 @@ fotos = [f for f in sorted(glob.glob(f"{SALIDA}/*")) if f.lower().endswith((".pn
 if fotos and time.time() - t_ini < 3.0 * 3600:
     try:
         t1 = time.time()
-        sh("pip install -q -U 'diffusers>=0.36' accelerate peft 'transformers>=4.51,<5' 2>&1 | tail -2")
+        # 29/12/2026: «cannot import name 'HybridCache'»: el peft/transformers de Kaggle no casaban. Se instala todo a
+        # la última (peft nuevo ya no pide HybridCache) y, si aun así no importa, una combinación fija que sí la tiene.
+        sh("pip install -q -U 'diffusers>=0.36' accelerate peft transformers 2>&1 | tail -2")
         import torch
         from PIL import Image
-        from diffusers import ZImageImg2ImgPipeline
+        import importlib, sys as _sys
+        try:
+            from diffusers import ZImageImg2ImgPipeline
+        except Exception as e1:
+            print("pulido: combinación fija por", repr(e1)[:200], flush=True)
+            sh("pip install -q 'transformers==4.56.2' 'peft==0.17.1' 2>&1 | tail -2")
+            for m in [k for k in list(_sys.modules) if k.split(".")[0] in ("diffusers", "transformers", "peft")]:
+                del _sys.modules[m]
+            importlib.invalidate_caches()
+            from diffusers import ZImageImg2ImgPipeline
         pipe = ZImageImg2ImgPipeline.from_pretrained("Tongyi-MAI/Z-Image-Turbo", torch_dtype=torch.bfloat16,
                                                      cache_dir=f"{BASE}/hf")
         pipe.enable_model_cpu_offload()

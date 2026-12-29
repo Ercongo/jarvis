@@ -322,7 +322,7 @@ class Cerebro:
         ultimo: Exception | None = None
         if time.time() > self._sin_red_hasta:
             import omniroute
-            for m in ("gemini/gemini-3.5-flash-lite", "gemini/gemini-3.5-flash", "gemini/gemini-3.8-flash"):
+            for m in ("gemini/gemini-3.5-flash-lite", "gemini/gemini-3.5-flash"):   # 29/12: 3.8-flash no contesta en 45 s
                 if self._pausa.get(m, 0) > time.time():
                     continue
                 try:

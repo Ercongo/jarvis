@@ -81,9 +81,29 @@ def por_buffer(red: str) -> bool:
 def _http(metodo: str, url: str, datos: bytes | None = None, cab: dict | None = None, timeout: float = 120) -> dict:
     req = urllib.request.Request(url, data=datos, method=metodo, headers=cab or {})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            b = r.read()
-            return json.loads(b) if b else {}
+        for intento in range(3):
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as r:
+                    b = r.read()
+                    return json.loads(b) if b else {}
+            except urllib.error.HTTPError:
+                raise
+            except urllib.error.URLError as e:
+                # 29/12/2026: «Broken pipe» / conexión cortada mientras se envía el archivo (Facebook lo hizo 19 veces):
+                # la petición no llegó entera, así que repetirla no duplica nada. Dos reintentos con pausa.
+                motivo = getattr(e, "reason", e)
+                if intento < 2 and isinstance(motivo, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+                    import time as _t
+                    _t.sleep(8 * (intento + 1))
+                    continue
+                raise
+            except (BrokenPipeError, ConnectionResetError) as e:
+                if intento < 2:
+                    import time as _t
+                    _t.sleep(8 * (intento + 1))
+                    continue
+                raise urllib.error.URLError(e) from e
+        return {}
     except urllib.error.HTTPError as e:
         detalle = e.read()[:500].decode("utf-8", "ignore")
         try:

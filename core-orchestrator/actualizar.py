@@ -39,6 +39,16 @@ from faster_whisper import WhisperModel
 m = WhisperModel("base", device="cpu", compute_type="int8", cpu_threads=2)
 segs, _ = m.transcribe(numpy.zeros(16000, dtype=numpy.float32), language="es")
 list(segs)
+# 29/12/2026: también desde un archivo (así se usa en la letra de los videoclips y los subtítulos), con el mismo
+# apaño de compatibilidad de PyAV que pone jarvis.py al arrancar
+_o = av.open
+av.open = lambda *a, **k: _o(*a, **{x: y for x, y in k.items() if x != "metadata_errors"})
+import tempfile, wave
+with tempfile.NamedTemporaryFile(suffix=".wav") as f:
+    with wave.open(f.name, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(b"\0\0" * 16000)
+    segs, _ = m.transcribe(f.name, language="es")
+    list(segs)
 print("ok")
 """
 
