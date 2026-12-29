@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Asuka Kamado Ackerman · creadora digital IA</title>
+<meta name="description" content="Asuka, pelirroja de Sevilla: gaming, anime y gym. Sus redes y su música para escuchar y descargar. Creadora digital hecha con IA.">
+<meta name="theme-color" content="#0b0712">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-192.png">
+<meta property="og:title" content="Asuka Kamado Ackerman">
+<meta property="og:description" content="Gaming, anime y gym desde Sevilla. Escucha y descarga su música. Creadora digital IA.">
+<meta property="og:image" content="portada-og.jpg">
+<style>
+@font-face{font-family:Bebas;src:url(fuentes/bebas.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Inter;src:url(fuentes/inter-400.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:Inter;src:url(fuentes/inter-600.woff2) format("woff2");font-weight:600;font-display:swap}
+@font-face{font-family:Inter;src:url(fuentes/inter-800.woff2) format("woff2");font-weight:800;font-display:swap}
+:root{--negro:#0b0712;--violeta:#2a1240;--violeta2:#4b1f73;--rojo:#e0313f;--plata:#d9d6e0;--gris:#9a93a8;--tarjeta:rgba(255,255,255,.045);--borde:rgba(217,214,224,.12)}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{font-family:Inter,system-ui,sans-serif;color:var(--plata);background:var(--negro);line-height:1.55;-webkit-font-smoothing:antialiased;
+ background-image:radial-gradient(ellipse 90% 60% at 50% -10%,var(--violeta2) 0%,var(--violeta) 35%,transparent 70%),radial-gradient(circle at 100% 100%,rgba(224,49,63,.10),transparent 40%);background-attachment:fixed}
+a{color:inherit}
+.envoltura{max-width:1080px;margin:0 auto;padding:0 20px}
+header.cabecera{position:sticky;top:0;z-index:20;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);background:rgba(11,7,18,.72);border-bottom:1px solid var(--borde)}
+.cabecera .envoltura{display:flex;align-items:center;justify-content:space-between;height:58px}
+.marca{font-family:Bebas,Impact,sans-serif;font-size:26px;letter-spacing:2px;text-decoration:none}
+.marca b{color:var(--rojo);font-weight:400}
+nav.menu a{font-size:14px;font-weight:600;color:var(--gris);text-decoration:none;margin-left:18px}
+nav.menu a:hover{color:#fff}
+@media(max-width:720px){nav.menu{display:none}}
+/* portada */
+.heroe{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:44px;align-items:center;padding:56px 0 34px}
+@media(max-width:820px){.heroe{grid-template-columns:1fr;gap:26px;padding-top:28px;text-align:center}}
+.foto-heroe{position:relative;aspect-ratio:4/5;border-radius:22px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.55),0 0 0 1px var(--borde)}
+.foto-heroe img{width:100%;height:100%;object-fit:cover;display:block}
+.foto-heroe::after{content:"";position:absolute;inset:0;border-radius:22px;box-shadow:inset 0 0 0 2px rgba(224,49,63,.35)}
+@media(max-width:820px){.foto-heroe{max-width:340px;margin:0 auto}}
+.antetitulo{font-size:13px;font-weight:600;letter-spacing:3px;text-transform:uppercase;color:var(--rojo)}
+h1{font-family:Bebas,Impact,sans-serif;font-weight:400;font-size:clamp(54px,9vw,104px);line-height:.9;letter-spacing:1px;color:#fff;margin:10px 0 14px}
+h1 span{display:block;color:var(--plata);font-size:.52em;letter-spacing:4px}
+.lema{font-size:18px;color:var(--plata);max-width:34ch}
+@media(max-width:820px){.lema{margin:0 auto}}
+.sello-ia{display:inline-flex;gap:8px;align-items:center;margin-top:16px;padding:6px 12px;border-radius:999px;font-size:12.5px;font-weight:600;background:rgba(217,214,224,.08);border:1px solid var(--borde);color:var(--plata)}
+.sello-ia i{font-style:normal;color:var(--rojo)}
+.redes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:26px}
+@media(max-width:480px){.redes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.red{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:var(--tarjeta);border:1px solid var(--borde);text-decoration:none;font-weight:600;font-size:14.5px;transition:transform .15s,border-color .15s,background .15s}
+.red:hover{transform:translateY(-2px);border-color:rgba(224,49,63,.6);background:rgba(224,49,63,.08)}
+.red svg{width:20px;height:20px;flex:none;fill:currentColor}
+/* secciones */
+section{padding:46px 0}
+.titulo-sec{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:20px;flex-wrap:wrap}
+h2{font-family:Bebas,Impact,sans-serif;font-weight:400;font-size:44px;letter-spacing:1.5px;color:#fff;line-height:1}
+h2::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--rojo);margin:0 12px 8px 0;box-shadow:0 0 14px var(--rojo)}
+.nota{color:var(--gris);font-size:14px}
+/* música */
+.filtros{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+.filtro{border:1px solid var(--borde);background:transparent;color:var(--plata);padding:7px 14px;border-radius:999px;font:600 13px Inter,sans-serif;cursor:pointer}
+.filtro[aria-pressed=true]{background:var(--rojo);border-color:var(--rojo);color:#fff}
+.canciones{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.cancion{display:grid;grid-template-columns:84px minmax(0,1fr);gap:14px;padding:12px;border-radius:16px;background:var(--tarjeta);border:1px solid var(--borde)}
+.cancion.sonando{border-color:rgba(224,49,63,.7);background:rgba(224,49,63,.07)}
+.portada{position:relative;width:84px;height:84px;border-radius:12px;overflow:hidden;background:var(--violeta)}
+.portada img{width:100%;height:100%;object-fit:cover}
+.tocar{position:absolute;inset:0;display:grid;place-items:center;border:0;cursor:pointer;background:rgba(11,7,18,.35);color:#fff}
+.tocar svg{width:30px;height:30px;fill:#fff;filter:drop-shadow(0 2px 6px rgba(0,0,0,.6))}
+.cancion h3{font-size:15.5px;font-weight:800;color:#fff;line-height:1.25;margin-bottom:2px}
+.etiq{font-size:12px;color:var(--gris)}
+.etiq b{color:var(--rojo);font-weight:600}
+.barra{height:4px;border-radius:4px;background:rgba(255,255,255,.1);margin:9px 0 8px;cursor:pointer;position:relative}
+.barra i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--rojo);width:0}
+.acciones{display:flex;gap:6px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;gap:5px;font:600 12.5px Inter,sans-serif;color:var(--plata);text-decoration:none;padding:5px 10px;border-radius:8px;border:1px solid var(--borde);background:transparent;cursor:pointer}
+.btn:hover{border-color:var(--plata);color:#fff}
+.btn svg{width:14px;height:14px;fill:currentColor}
+dialog.letra{max-width:560px;width:calc(100% - 32px);max-height:82vh;margin:auto;border:1px solid var(--borde);border-radius:18px;background:#130b1e;color:var(--plata);padding:26px 26px 22px}
+dialog.letra::backdrop{background:rgba(5,2,10,.75);backdrop-filter:blur(3px)}
+dialog.letra h3{font-family:Bebas,Impact,sans-serif;font-weight:400;font-size:34px;color:#fff;letter-spacing:1px}
+dialog.letra .texto{white-space:pre-wrap;margin-top:14px;font-size:15px;line-height:1.7}
+dialog.letra .parte{display:block;margin-top:14px;font-size:11.5px;letter-spacing:2px;text-transform:uppercase;color:var(--rojo);font-weight:600}
+dialog.letra .cerrar{float:right;background:none;border:0;color:var(--gris);font-size:26px;cursor:pointer;line-height:1}
+.mas{display:block;margin:18px auto 0}
+/* vídeos */
+.videos{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.video{display:flex;flex-direction:column;justify-content:space-between;gap:10px;min-height:128px;padding:16px;border-radius:16px;text-decoration:none;background:linear-gradient(145deg,rgba(75,31,115,.45),rgba(11,7,18,.6));border:1px solid var(--borde);transition:transform .15s,border-color .15s}
+.video:hover{transform:translateY(-2px);border-color:rgba(224,49,63,.6)}
+.video p{font-size:14px;color:var(--plata);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.video span{font-size:12px;font-weight:600;color:var(--rojo);letter-spacing:1px;text-transform:uppercase}
+/* galería */
+.galeria{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+@media(max-width:720px){.galeria{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:420px){.galeria{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.galeria img{width:100%;height:auto;aspect-ratio:4/5;object-fit:cover;border-radius:12px;display:block;background:var(--violeta)}
+/* quién */
+.quien{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media(max-width:760px){.quien{grid-template-columns:1fr}}
+.caja{padding:22px;border-radius:18px;background:var(--tarjeta);border:1px solid var(--borde)}
+.caja h3{font-size:16px;font-weight:800;color:#fff;margin-bottom:8px}
+.caja p{font-size:15px;color:var(--plata)}
+.caja p+p{margin-top:10px}
+.contacto{text-align:center;padding:34px 22px}
+.contacto a.correo{display:inline-block;margin-top:14px;padding:12px 22px;border-radius:12px;background:var(--rojo);color:#fff;font-weight:800;text-decoration:none}
+footer{padding:30px 0 44px;color:var(--gris);font-size:13px;text-align:center;border-top:1px solid var(--borde);margin-top:20px}
+footer p+p{margin-top:6px}
+.vacio{color:var(--gris);font-size:14px;padding:12px 0}
+/* reproductor fijo */
+.reproductor{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:30;display:none;align-items:center;gap:12px;width:min(560px,calc(100% - 24px));padding:10px 14px;border-radius:16px;background:rgba(19,11,30,.92);backdrop-filter:blur(10px);border:1px solid rgba(224,49,63,.45);box-shadow:0 14px 40px rgba(0,0,0,.5)}
+.reproductor.visible{display:flex}
+.reproductor img{width:42px;height:42px;border-radius:8px;object-fit:cover}
+.reproductor .que{flex:1;min-width:0}
+.reproductor .que b{display:block;color:#fff;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reproductor .que small{color:var(--gris);font-size:12px}
+.reproductor button{border:0;background:none;color:#fff;cursor:pointer;display:grid;place-items:center}
+.reproductor button svg{width:28px;height:28px;fill:#fff}
+:focus-visible{outline:2px solid var(--rojo);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header class="cabecera"><div class="envoltura">
+ <a class="marca" href="#inicio">ASUKA<b>✦</b></a>
+ <nav class="menu"><a href="#musica">Música</a><a href="#videos">Vídeos</a><a href="#galeria">Galería</a><a href="#quien">Quién soy</a><a href="#contacto">Contacto</a></nav>
+</div></header>
+
+<main class="envoltura" id="inicio">
+ <div class="heroe">
+  <div class="foto-heroe"><img id="foto-principal" src="portada.jpg" alt="Asuka, pelirroja con gafas, en Sevilla" width="800" height="1000"></div>
+  <div>
+   <p class="antetitulo">Sevilla · gaming · anime · gym</p>
+   <h1>Asuka<span>Kamado Ackerman</span></h1>
+   <p class="lema" id="lema">Pelirroja de Sevilla. Xbox, anime y peso muerto. Humor seco, estética oscura.</p>
+   <span class="sello-ia"><i>✦</i> Creadora digital hecha con IA: no soy una persona real</span>
+   <div class="redes" id="redes"></div>
+  </div>
+ </div>
+
+ <section id="musica">
+  <div class="titulo-sec"><h2>Mi música</h2><span class="nota" id="nota-musica">Escúchala y descárgala gratis</span></div>
+  <div class="filtros" id="filtros" role="group" aria-label="Filtrar canciones"></div>
+  <div class="canciones" id="canciones"></div>
+  <button class="btn mas" id="mas" hidden>Ver más canciones</button>
+ </section>
+
+ <section id="videos">
+  <div class="titulo-sec"><h2>Últimos vídeos</h2><span class="nota">Se abren en cada red</span></div>
+  <div class="videos" id="lista-videos"></div>
+ </section>
+
+ <section id="galeria">
+  <div class="titulo-sec"><h2>Galería</h2><span class="nota">Imágenes generadas con IA</span></div>
+  <div class="galeria" id="fotos"></div>
+ </section>
+
+ <section id="quien">
+  <div class="titulo-sec"><h2>Quién soy</h2></div>
+  <div class="quien">
+   <div class="caja"><h3>Asuka</h3><p id="bio">Soy Asuka, de Sevilla. Paso el día entre la Xbox, maratones de anime y el gimnasio. Me van los retos difíciles, en el juego y con la barra. Sin filtros y sin drama.</p></div>
+   <div class="caja"><h3>Detrás de la IA</h3>
+    <p>Asuka es un personaje digital: sus fotos, sus vídeos, su voz y su música se crean con inteligencia artificial. No es una persona real y nunca lo esconde.</p>
+    <p>Detrás hay un equipo humano que decide qué se publica. Las canciones se componen con modelos de IA abiertos y su descarga es gratuita para uso personal.</p>
+   </div>
+  </div>
+ </section>
+
+ <section id="contacto">
+  <div class="caja contacto">
+   <h2 style="justify-content:center">Colaboraciones</h2>
+   <p class="nota" style="margin-top:8px">¿Marca, evento o proyecto? Escríbeme.</p>
+   <a class="correo" id="correo" href="#">Escribir un correo</a>
+  </div>
+ </section>
+</main>
+
+<footer><div class="envoltura">
+ <p>© <span id="anio"></span> Asuka Kamado Ackerman · personaje digital creado con IA</p>
+ <p>Esta web no usa cookies ni mide visitas. Actualizado el <span id="actualizado">—</span>.</p>
+</div></footer>
+
+<dialog class="letra" id="dialogo-letra" aria-labelledby="letra-titulo">
+ <button class="cerrar" aria-label="Cerrar" onclick="this.closest('dialog').close()">×</button>
+ <h3 id="letra-titulo"></h3><div class="etiq" id="letra-etiq"></div><div class="texto" id="letra-texto"></div>
+</dialog>
+
+<div class="reproductor" id="reproductor" aria-live="polite">
+ <img id="rep-portada" alt=""><div class="que"><b id="rep-titulo"></b><small id="rep-info"></small></div>
+ <button id="rep-boton" aria-label="Pausa"></button>
+</div>
+<audio id="audio" preload="none"></audio>
+
+<script>
+const ICONOS = {
+ instagram:'<svg viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 8.2a3.2 3.2 0 1 1 0-6.4 3.2 3.2 0 0 1 0 6.4zM17.3 5.5a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4zM12 2.2c3.2 0 3.6 0 4.8.1 3.3.1 4.8 1.7 4.9 4.9.1 1.3.1 1.6.1 4.8s0 3.6-.1 4.8c-.1 3.2-1.7 4.8-4.9 4.9-1.3.1-1.6.1-4.8.1s-3.6 0-4.8-.1c-3.3-.1-4.8-1.7-4.9-4.9C2.2 15.6 2.2 15.2 2.2 12s0-3.6.1-4.8C2.4 3.9 3.9 2.4 7.2 2.3 8.4 2.2 8.8 2.2 12 2.2z"/></svg>',
+ tiktok:'<svg viewBox="0 0 24 24"><path d="M16.6 2h-3.4v13.3a2.9 2.9 0 1 1-2.9-2.9c.3 0 .6 0 .9.1V9a6.3 6.3 0 1 0 5.4 6.3V8.6a8 8 0 0 0 4.4 1.3V6.5a4.5 4.5 0 0 1-4.4-4.5z"/></svg>',
+ threads:'<svg viewBox="0 0 24 24"><path d="M17.3 11.1c-.1 0-.2-.1-.3-.1-.2-3.1-1.9-4.8-4.7-4.8h-.1c-1.7 0-3.1.7-3.9 2l1.5 1c.6-.9 1.6-1.1 2.4-1.1 1 0 1.7.3 2.2.9.3.4.6 1 .7 1.7a12 12 0 0 0-2.8-.1c-2.8.2-4.6 1.8-4.5 4.1.1 1.2.7 2.2 1.7 2.8.8.6 1.9.8 3 .8 1.5-.1 2.6-.6 3.4-1.6.6-.8 1-1.7 1.1-3 .7.4 1.2 1 1.5 1.6.5 1.2.5 3-1 4.5-1.3 1.3-2.8 1.9-5.2 1.9-2.6 0-4.6-.9-5.9-2.5-1.2-1.6-1.9-3.8-1.9-6.6s.6-5 1.9-6.6C6.9 4.4 8.9 3.6 11.5 3.6s4.6.8 6 2.4c.7.8 1.2 1.8 1.5 3l1.8-.5c-.4-1.4-1-2.7-1.9-3.7-1.8-2-4.3-3.1-7.4-3.1-3.1 0-5.6 1.1-7.3 3.1C2.7 6.8 1.9 9.4 1.9 12.6s.8 5.8 2.3 7.8c1.7 2 4.2 3.1 7.3 3.1h.1c2.8 0 4.7-.7 6.3-2.3 2.1-2.1 2-4.7 1.3-6.3-.5-1.2-1.4-2.1-2.6-2.7zm-4.8 4.6c-1.2.1-2.4-.5-2.5-1.5 0-.8.6-1.6 2.6-1.8h.7c.7 0 1.4.1 2 .2-.2 2.7-1.6 3.1-2.8 3.1z"/></svg>',
+ youtube:'<svg viewBox="0 0 24 24"><path d="M23 7.2a3 3 0 0 0-2.1-2.1C19 4.6 12 4.6 12 4.6s-7 0-8.9.5A3 3 0 0 0 1 7.2 31 31 0 0 0 .5 12a31 31 0 0 0 .5 4.8 3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1 31 31 0 0 0 .5-4.8 31 31 0 0 0-.5-4.8zM9.7 15V9l5.8 3-5.8 3z"/></svg>',
+ pinterest:'<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-3.6 19.3c-.1-.8-.2-2 0-2.9l1.2-5s-.3-.6-.3-1.5c0-1.4.8-2.4 1.8-2.4.9 0 1.3.6 1.3 1.4 0 .9-.5 2.1-.8 3.3-.2 1 .5 1.8 1.5 1.8 1.8 0 3.1-1.9 3.1-4.6 0-2.4-1.7-4.1-4.2-4.1a4.3 4.3 0 0 0-4.5 4.3c0 .9.3 1.8.8 2.3.1.1.1.2.1.3l-.3 1.2c0 .2-.2.3-.4.2-1.3-.6-2.1-2.5-2.1-4 0-3.3 2.4-6.3 6.9-6.3 3.6 0 6.4 2.6 6.4 6 0 3.6-2.3 6.5-5.4 6.5-1.1 0-2.1-.6-2.4-1.2l-.7 2.5c-.2 1-.9 2.2-1.4 2.9A10 10 0 1 0 12 2z"/></svg>',
+ facebook:'<svg viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 0-11.6 9.9v-7H7.9V12h2.5V9.8c0-2.5 1.5-3.9 3.8-3.9 1.1 0 2.2.2 2.2.2v2.5h-1.3c-1.2 0-1.6.8-1.6 1.6V12h2.8l-.4 2.9h-2.3v7A10 10 0 0 0 22 12z"/></svg>'
+};
+const PLAY='<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>', PAUSA='<svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
+const BAJAR='<svg viewBox="0 0 24 24"><path d="M12 16l-5-5h3V4h4v7h3l-5 5zm-7 2h14v2H5z"/></svg>', LETRA='<svg viewBox="0 0 24 24"><path d="M4 5h16v2H4zm0 4h16v2H4zm0 4h10v2H4zm0 4h10v2H4z"/></svg>';
+const $ = id => document.getElementById(id);
+const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let datos = {canciones:[]}, filtro = "Todas", mostradas = 12, actual = null;
+const audio = $("audio");
+
+function pintarRedes(redes){
+  $("redes").innerHTML = (redes||[]).map(r => `<a class="red" href="${esc(r.url)}" target="_blank" rel="noopener">${ICONOS[r.red]||""}<span>${esc(r.nombre)}</span></a>`).join("");
+}
+function categorias(){
+  const vistas = new Map();
+  for (const c of datos.canciones) vistas.set(c.categoria, (vistas.get(c.categoria)||0)+1);
+  return ["Todas", ...[...vistas.keys()]];
+}
+function pintarFiltros(){
+  $("filtros").innerHTML = categorias().map(k => `<button class="filtro" aria-pressed="${k===filtro}" data-k="${esc(k)}">${esc(k)}</button>`).join("");
+  $("filtros").querySelectorAll("button").forEach(b => b.onclick = () => { filtro = b.dataset.k; mostradas = 12; pintarFiltros(); pintarCanciones(); });
+}
+function lista(){ return datos.canciones.filter(c => filtro === "Todas" || c.categoria === filtro); }
+function pintarCanciones(){
+  const l = lista();
+  if (!l.length) { $("canciones").innerHTML = '<p class="vacio">Pronto habrá canciones aquí.</p>'; $("mas").hidden = true; return; }
+  $("canciones").innerHTML = l.slice(0, mostradas).map(c => `
+   <article class="cancion${actual && actual.id===c.id ? " sonando":""}" data-id="${esc(c.id)}">
+    <div class="portada"><img src="${esc(c.portada)}" alt="" loading="lazy" width="84" height="84"><button class="tocar" aria-label="Escuchar ${esc(c.titulo)}">${actual && actual.id===c.id && !audio.paused ? PAUSA : PLAY}</button></div>
+    <div><h3>${esc(c.titulo)}</h3><div class="etiq"><b>${esc(c.estilo)}</b> · ${esc(c.fecha_txt)}${c.duracion ? " · "+esc(c.duracion) : ""}</div>
+     <div class="barra" aria-hidden="true"><i></i></div>
+     <div class="acciones"><a class="btn" href="${esc(c.mp3)}" download="${esc(c.descarga)}">${BAJAR} Descargar</a>${c.letra ? `<button class="btn ver-letra">${LETRA} Letra</button>` : ""}</div></div>
+   </article>`).join("");
+  $("mas").hidden = l.length <= mostradas;
+  $("canciones").querySelectorAll(".cancion").forEach(el => {
+    const c = datos.canciones.find(x => x.id === el.dataset.id);
+    el.querySelector(".tocar").onclick = () => tocar(c);
+    const vl = el.querySelector(".ver-letra"); if (vl) vl.onclick = () => verLetra(c);
+    el.querySelector(".barra").onclick = ev => { if (actual && actual.id === c.id && audio.duration) { const r = ev.currentTarget.getBoundingClientRect(); audio.currentTime = (ev.clientX - r.left) / r.width * audio.duration; } };
+  });
+}
+function tocar(c){
+  if (actual && actual.id === c.id) { audio.paused ? audio.play() : audio.pause(); return; }
+  actual = c; audio.src = c.mp3; audio.play().catch(()=>{});
+  $("rep-portada").src = c.portada; $("rep-titulo").textContent = c.titulo; $("rep-info").textContent = c.estilo;
+  $("reproductor").classList.add("visible");
+  if ("mediaSession" in navigator) navigator.mediaSession.metadata = new MediaMetadata({title:c.titulo, artist:"Asuka Kamado Ackerman", album:c.categoria, artwork:[{src:c.portada, sizes:"512x512", type:"image/jpeg"}]});
+  pintarCanciones();
+}
+function verLetra(c){
+  $("letra-titulo").textContent = c.titulo; $("letra-etiq").textContent = c.estilo + " · " + c.fecha_txt;
+  const ES = {intro:"Intro", verse:"Verso", "pre-chorus":"Preestribillo", prechorus:"Preestribillo", chorus:"Estribillo",
+              bridge:"Puente", outro:"Final", hook:"Gancho", interlude:"Interludio", "final chorus":"Estribillo final"};
+  $("letra-texto").innerHTML = esc(c.letra).replace(/^\[(.+?)\][ \t]*\n?/gm, (m, p) => {
+    const k = p.trim().toLowerCase(), base = k.replace(/\s*\d+$/, ""), n = (k.match(/\d+$/) || [""])[0];
+    return `<span class="parte">${(ES[k] || ES[base] || p) + (ES[k] || !n ? "" : " " + n)}</span>`; });
+  $("dialogo-letra").showModal();
+}
+audio.addEventListener("play", () => { $("rep-boton").innerHTML = PAUSA; $("rep-boton").setAttribute("aria-label","Pausa"); pintarCanciones(); });
+audio.addEventListener("pause", () => { $("rep-boton").innerHTML = PLAY; $("rep-boton").setAttribute("aria-label","Reproducir"); pintarCanciones(); });
+audio.addEventListener("timeupdate", () => { const el = document.querySelector(`.cancion[data-id="${CSS.escape(actual?.id||"")}"] .barra i`); if (el && audio.duration) el.style.width = (audio.currentTime/audio.duration*100)+"%"; });
+audio.addEventListener("ended", () => { const l = lista(); const i = l.findIndex(x => x.id === actual?.id); if (i >= 0 && i+1 < l.length) tocar(l[i+1]); });
+$("rep-boton").onclick = () => audio.paused ? audio.play() : audio.pause();
+$("mas").onclick = () => { mostradas += 12; pintarCanciones(); };
+
+function pintarVideos(v){
+  $("lista-videos").innerHTML = (v||[]).length ? v.map(x => `<a class="video" href="${esc(x.url)}" target="_blank" rel="noopener"><p>${esc(x.texto)}</p><span>${esc(x.red)} · ${esc(x.fecha_txt)}</span></a>`).join("") : '<p class="vacio">Pronto.</p>';
+}
+function pintarFotos(f){
+  $("fotos").innerHTML = (f||[]).map(x => `<img src="${esc(x.src)}" alt="${esc(x.alt||"Asuka")}" loading="lazy" width="600" height="750">`).join("");
+}
+fetch("datos.json?v=" + Date.now()).then(r => r.json()).then(d => {
+  datos = d;
+  if (d.lema) $("lema").textContent = d.lema;
+  if (d.bio) $("bio").textContent = d.bio;
+  if (d.correo) $("correo").href = "mailto:" + d.correo + "?subject=Colaboraci%C3%B3n%20con%20Asuka";
+  if (d.foto_principal) $("foto-principal").src = d.foto_principal;
+  $("actualizado").textContent = d.actualizado || "—";
+  $("nota-musica").textContent = `${d.canciones.length} canciones · escúchalas y descárgalas gratis`;
+  pintarRedes(d.redes); pintarFiltros(); pintarCanciones(); pintarVideos(d.videos); pintarFotos(d.fotos);
+}).catch(() => { $("canciones").innerHTML = '<p class="vacio">No se ha podido cargar la música. Prueba en un momento.</p>'; });
+$("anio").textContent = new Date().getFullYear();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>

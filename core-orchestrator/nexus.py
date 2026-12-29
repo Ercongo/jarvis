@@ -1563,6 +1563,20 @@ class Nexus:
             self._en_hilo("ranking", lambda: self.avisar("Asuka: " + self.reel_fotos(publicar=not prueba, ranking=True)))
             return Respuesta("Monto un ranking «Top 5» con sus fotos en 3D, texto en pantalla y una de sus canciones. "
                              "Te aviso.")
+        if re.search(r"\b(web|pagina|app)\b.*\basuka\b|\bweb\b", t) and re.search(
+                r"\b(actualiza|sube|rehaz|publica|github|usuario|clave|estado|como va)\b", t):   # 29/12: web de Asuka
+            import web_asuka
+            m = re.search(r"\b(?:github|usuario)\b[^a-z0-9]*(?:de asuka )?(?:es )?([a-z0-9][a-z0-9-]{2,38})\s*$", t)
+            if m and m.group(1) not in ("asuka", "es", "de"):
+                self.e.setdefault("web", {})["usuario"] = m.group(1)
+                self._guardar()
+                return Respuesta(f"Apuntado: la web irá en https://{m.group(1)}.github.io. Dime «nexus, actualiza la "
+                                 "web» cuando hayas añadido la clave en GitHub.")
+            if re.search(r"\bclave\b", t):
+                return Respuesta("Clave pública de despliegue (se pega en GitHub → el repositorio → Settings → Deploy "
+                                 "keys → Add deploy key, marcando «Allow write access»):\n" + web_asuka.clave_publica())
+            self._en_hilo("web", self.actualizar_web)
+            return Respuesta("Actualizo la web de Asuka (la primera vez tarda: convierte todas las canciones). Te aviso.")
         if re.search(r"\b(dia|fotos?) sensual(es)?\b", t):                      # 24/12: día sensual
             dias = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"]
             if re.search(r"\b(quita|sin|apaga|desactiva|no)\b", t):
@@ -4267,6 +4281,34 @@ class Nexus:
                 self.log(f"nexus: vigilante: {ex!r}"[:200])
             time.sleep(1200)
 
+    # ---------------------------------------------------------------- web de Asuka (29/12/2026)
+    def actualizar_web(self) -> str:
+        import web_asuka
+        if getattr(self, "_web_ocupada", False):
+            return "Ya estoy actualizando la web."
+        self._web_ocupada = True
+        try:
+            r = web_asuka.construir(self)
+            sub = web_asuka.publicar((self.e.get("web") or {}).get("usuario", ""))
+            txt = (f"Web de Asuka: {r['canciones']} canciones ({r['mb']} MB), {r['fotos']} fotos, {r['videos']} vídeos "
+                   f"y {r['redes']} redes. {sub[0].upper() + sub[1:]}.")
+            self.log("nexus: " + txt)
+            return txt
+        except Exception as ex:
+            self.log(f"nexus: web de Asuka: {ex!r}"[:200])
+            return f"No he podido actualizar la web ({str(ex)[:120]})."
+        finally:
+            self._web_ocupada = False
+
+    def _web_rutina(self) -> None:
+        """Cada noche (desde las 21:00) rehace y sube la web con lo nuevo: canciones, fotos y vídeos."""
+        hoy = time.strftime("%Y-%m-%d")
+        if int(time.strftime("%H")) < 21 or self.e.get("web_dia") == hoy:
+            return
+        self.e["web_dia"] = hoy
+        self._guardar()
+        threading.Thread(target=self.actualizar_web, daemon=True, name="web-asuka").start()
+
     # ---------------------------------------------------------------- horas que se ajustan solas (24/12/2026)
     def horas_reel(self) -> list[str]:
         h = self.e.get("horas_reel_auto")
@@ -4352,6 +4394,7 @@ class Nexus:
                 self._tiktok_rutina()
                 self._informe_rutina()
                 self._ajustar_horas()
+                self._web_rutina()
                 self._fotos_kaggle_rutina()                     # Kaggle primero: son comprobaciones rápidas
                 self._canciones_rutina()
                 self._asmr_rutina()
