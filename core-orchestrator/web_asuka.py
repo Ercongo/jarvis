@@ -24,6 +24,7 @@ AQUI = Path(__file__).parent
 PLANTILLA = AQUI / "web_asuka_plantilla"
 SITIO = Path.home() / "jarvis" / "web_asuka"
 CLAVE = Path.home() / ".ssh" / "asuka_web"
+CFG_COMENTARIOS = Path.home() / ".config" / "athena-web" / "supabase.json"   # la guarda Dani (guardar_supabase.sh)
 LIMITE_MB = 850                  # GitHub Pages admite ~1 GB: se dejan fuera las canciones más antiguas si no caben
 
 CATEGORIA = {"villancico_flamenco": "Navidad", "pop_navideno": "Navidad", "reyes": "Navidad", "nochevieja": "Navidad",
@@ -77,8 +78,22 @@ def _foto(origen: Path, destino: Path, w: int, h: int) -> bool:
         return False
 
 
+def _likes(nx) -> dict:
+    """url de Instagram → puntuación (me gusta ×10 + alcance), de los datos que Athena ya recoge cada día."""
+    out = {}
+    for f in nx.e.get("rendimiento", []):
+        if f.get("url"):
+            out[f["url"].rstrip("/")] = int(f.get("me_gusta") or 0) * 10 + int(f.get("reach") or 0)
+    return out
+
+
 def _fotos_publicadas(nx, ref: Path) -> list[Path]:
-    """Fotos ya publicadas en Instagram, de la más nueva a la más antigua (sin las del día sensual)."""
+    """Fotos ya publicadas en Instagram (sin las del día sensual), las de más «me gusta» primero. Dani puede fijar la
+    portada y fotos de la galería, y ocultar las que no quiera (desde Nexus o Telegram)."""
+    cfg = nx.e.get("web") or {}
+    ocultas = set(cfg.get("fotos_ocultas") or [])
+    likes = _likes(nx)
+    puntos: dict = {}
     vistas, out = set(), []
     for c in reversed(nx.e.get("cola", [])):
         if c.get("estado") != "publicado" or c.get("red") != "instagram" or c.get("tipo") not in ("foto", "carrusel"):
@@ -88,19 +103,58 @@ def _fotos_publicadas(nx, ref: Path) -> list[Path]:
             continue
         nombre = Path(arch).name.split(".instagram")[0].split(".facebook")[0]
         for cand in (ref / nombre, ref / (Path(nombre).stem + ".jpg"), ref / (Path(nombre).stem + ".png")):
-            if cand.exists() and cand.name not in vistas:
+            if cand.exists() and cand.name not in vistas and cand.name not in ocultas:
                 vistas.add(cand.name)
                 out.append(cand)
+                puntos[cand.name] = likes.get(str(c.get("url", "")).rstrip("/"), -1)
+                break
+            if cand.exists():
                 break
     if len(out) < 12:                                   # al principio: las aptas más nuevas del índice
         for x in reversed(nx._indice(ref)):
             if x.get("apta") == "publica" and not x.get("cosplay") and (ref / x["archivo"]).exists() \
-                    and x["archivo"] not in vistas:
+                    and x["archivo"] not in vistas and x["archivo"] not in ocultas:
                 vistas.add(x["archivo"])
                 out.append(ref / x["archivo"])
             if len(out) >= 24:
                 break
-    return out
+    # las de más «me gusta» delante (a igualdad, la más nueva); las fijadas por Dani, primero de todo
+    orden = {f.name: i for i, f in enumerate(out)}
+    out.sort(key=lambda f: (-puntos.get(f.name, -1), orden[f.name]))
+    fijas = [ref / n for n in (cfg.get("galeria_fija") or []) if (ref / n).exists() and n not in ocultas]
+    portada = cfg.get("portada")
+    if portada and (ref / portada).exists():
+        fijas = [ref / portada] + [f for f in fijas if f.name != portada]
+    nombres = {f.name for f in fijas}
+    return fijas + [f for f in out if f.name not in nombres]
+
+
+def ranking_fotos(nx, n: int = 24) -> list[dict]:
+    """Para el panel de Nexus: las fotos candidatas con sus «me gusta» y si están fijadas u ocultas."""
+    from nexus import REF
+    cfg = nx.e.get("web") or {}
+    likes = _likes(nx)
+    filas, vistas = [], set()
+    for c in reversed(nx.e.get("cola", [])):
+        if c.get("estado") != "publicado" or c.get("red") != "instagram" or c.get("tipo") not in ("foto", "carrusel"):
+            continue
+        arch = str(c.get("archivo") or "")
+        if "sensual" in arch:
+            continue
+        nombre = Path(arch).name.split(".instagram")[0].split(".facebook")[0]
+        nombre = nombre if (REF / nombre).exists() else Path(nombre).stem + ".jpg"
+        if not (REF / nombre).exists() or nombre in vistas:
+            continue
+        vistas.add(nombre)
+        url = str(c.get("url", "")).rstrip("/")
+        fila = next((f for f in nx.e.get("rendimiento", []) if str(f.get("url", "")).rstrip("/") == url), {})
+        filas.append({"archivo": nombre, "rel": f"referencias/{nombre}", "me_gusta": fila.get("me_gusta"),
+                      "alcance": fila.get("reach"), "puntos": likes.get(url, -1), "dia": c.get("dia", ""),
+                      "portada": cfg.get("portada") == nombre, "fija": nombre in (cfg.get("galeria_fija") or []),
+                      "oculta": nombre in (cfg.get("fotos_ocultas") or [])})
+        if len(filas) >= n:
+            break
+    return sorted(filas, key=lambda f: -f["puntos"])
 
 
 def construir(nx) -> dict:
@@ -118,9 +172,13 @@ def construir(nx) -> dict:
     # canciones: una versión de cada título, la más nueva primero
     cand = NX / "canciones"
     elegidas, titulos = [], set()
+    ocultas_c = {o.lower() for o in ((nx.e.get("web") or {}).get("canciones_ocultas") or [])}
     for c in sorted(nx._indice(cand), key=lambda x: x.get("fecha", ""), reverse=True):
         t = (c.get("titulo") or "").strip()
         if not t or t.lower() in titulos or not (cand / c["archivo"]).exists():
+            continue
+        if t.lower() in ocultas_c or _slug(t) in ocultas_c:
+            titulos.add(t.lower())
             continue
         titulos.add(t.lower())
         elegidas.append(c)
@@ -202,10 +260,18 @@ def construir(nx) -> dict:
     orden = ["instagram", "tiktok", "youtube", "threads", "facebook", "pinterest"]
     redes = [{"red": r, "nombre": NOMBRE_RED[r], "url": enl[r]} for r in orden if enl.get(r)]
     ident = nx.e.get("id", {})
+    wcfg = nx.e.get("web") or {}
+    com = {}
+    try:
+        k = json.loads(CFG_COMENTARIOS.read_text())
+        com = {"url": k["url"], "clave": k["publica"]}          # solo la PÚBLICA va a la web
+    except (OSError, ValueError, KeyError):
+        pass
     datos = {
         "actualizado": _fecha_txt(time.strftime("%Y-%m-%d")),
-        "lema": "Pelirroja de Sevilla. Xbox, anime y peso muerto. Humor seco, estética oscura.",
-        "bio": ((ident.get("bios") or {}).get("youtube") or "").replace("✦ creadora digital IA", "").strip(),
+        "lema": wcfg.get("lema") or "Pelirroja de Sevilla. Xbox, anime y peso muerto. Humor seco, estética oscura.",
+        "bio": wcfg.get("bio") or ((ident.get("bios") or {}).get("youtube") or "").replace("✦ creadora digital IA", "").strip(),
+        "comentarios": com,
         "correo": ident.get("correo", ""), "foto_principal": f"portada.jpg?v={int(time.time() // 86400)}",
         "redes": redes, "canciones": canciones, "videos": videos, "fotos": galeria}
     nuevo = json.dumps(datos, ensure_ascii=False, indent=1)
@@ -253,3 +319,84 @@ def clave_publica() -> str:
         subprocess.run(["ssh-keygen", "-t", "ed25519", "-N", "", "-C", "athena-web-asuka", "-f", str(CLAVE)],
                        capture_output=True, timeout=60, check=True)
     return (CLAVE.with_suffix(".pub")).read_text().strip()
+
+
+# ---------------------------------------------------------------- comentarios y dedicatorias (moderación)
+RX_PRIVADO = re.compile(r"(https?://|www\.|\.(com|es|net|org)\b|@\w+\.\w+|(\+34)?\s?[6789]\d{2}[\s.-]?\d{3}[\s.-]?\d{3}|"
+                        r"\b(calle|c/|avda|avenida|plaza)\s+\w+\s+\d+)", re.I)
+
+
+def _sb(metodo: str, ruta: str, cuerpo=None):
+    import urllib.request
+    k = json.loads(CFG_COMENTARIOS.read_text())
+    h = {"apikey": k["secreta"], "Content-Type": "application/json", "Prefer": "return=representation"}
+    if k["secreta"].startswith("eyJ"):
+        h["Authorization"] = "Bearer " + k["secreta"]
+    req = urllib.request.Request(f"{k['url']}/rest/v1/{ruta}", method=metodo, headers=h,
+                                 data=json.dumps(cuerpo).encode() if cuerpo is not None else None)
+    with urllib.request.urlopen(req, timeout=30) as r:
+        t = r.read().decode() or "[]"
+    return json.loads(t)
+
+
+def comentarios_activos() -> bool:
+    return CFG_COMENTARIOS.exists()
+
+
+def pendientes(limite: int = 30) -> list[dict]:
+    return _sb("GET", f"comentarios?select=id,creado,cancion,tipo,nombre,para,texto,estado,motivo&estado=eq.pendiente"
+                      f"&order=creado.asc&limit={limite}")
+
+
+def ultimos(limite: int = 40) -> list[dict]:
+    return _sb("GET", f"comentarios?select=id,creado,cancion,tipo,nombre,para,texto,estado,motivo"
+                      f"&order=creado.desc&limit={limite}")
+
+
+def marcar(cid: int, estado: str, motivo: str = "") -> None:
+    _sb("PATCH", f"comentarios?id=eq.{int(cid)}", {"estado": estado, "motivo": motivo[:200] or None})
+
+
+def borrar(cid: int) -> None:
+    _sb("DELETE", f"comentarios?id=eq.{int(cid)}")
+
+
+def limpiar_rechazados() -> None:
+    """Los no publicados se borran a los 30 días (lo dice la página de privacidad)."""
+    import datetime as _dt
+    hace = (_dt.datetime.utcnow() - _dt.timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%S")
+    _sb("DELETE", f"comentarios?estado=eq.rechazado&creado=lt.{hace}")
+
+
+def moderar(nx) -> list[dict]:
+    """Revisa los pendientes: lo limpio se publica, lo claramente malo se rechaza y lo dudoso queda para Dani.
+    Devuelve los dudosos (para avisarle por Telegram)."""
+    dudosos = []
+    for c in pendientes():
+        if c.get("motivo"):                               # ya revisado y esperando a Dani
+            continue
+        todo = f"{c.get('nombre', '')} {c.get('para') or ''} {c.get('texto', '')}"
+        if RX_PRIVADO.search(todo):
+            marcar(c["id"], "rechazado", "enlace o dato personal")
+            continue
+        try:
+            v = nx._ia("Moderas los comentarios y dedicatorias de la web de una creadora digital (personaje IA). "
+                       "Devuelve SOLO JSON.",
+                       "Mensaje para publicar en una web pública:\n"
+                       f"Nombre: {c.get('nombre')}\nPara: {c.get('para') or '-'}\nTexto: {c.get('texto')}\n\n"
+                       "Reglas: NO se publican insultos, acoso, odio, amenazas, contenido sexual, nada que implique a "
+                       "menores de forma inapropiada, datos personales (apellidos completos, direcciones, teléfonos, "
+                       "centros), spam o publicidad, suplantación, política o religión en tono ofensivo. SÍ se publican "
+                       "saludos, cariño, dedicatorias, opiniones sobre las canciones (también críticas educadas).\n"
+                       'JSON: {"veredicto": "publicar" | "rechazar" | "dudoso", "motivo": "corto"}', max_tokens=200)
+            ver, mot = str(v.get("veredicto", "dudoso")).lower(), str(v.get("motivo", ""))[:120]
+        except Exception as ex:
+            ver, mot = "dudoso", f"no se ha podido revisar ({str(ex)[:60]})"
+        if ver.startswith("publ"):
+            marcar(c["id"], "publicado", "")
+        elif ver.startswith("rech"):
+            marcar(c["id"], "rechazado", mot or "no cumple las normas")
+        else:
+            marcar(c["id"], "pendiente", "dudoso: " + (mot or "revisar"))
+            dudosos.append(dict(c, motivo=mot))
+    return dudosos

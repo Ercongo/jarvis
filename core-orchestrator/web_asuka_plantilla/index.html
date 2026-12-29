@@ -106,6 +106,31 @@ dialog.letra .cerrar{float:right;background:none;border:0;color:var(--gris);font
 footer{padding:30px 0 44px;color:var(--gris);font-size:13px;text-align:center;border-top:1px solid var(--borde);margin-top:20px}
 footer p+p{margin-top:6px}
 .vacio{color:var(--gris);font-size:14px;padding:12px 0}
+/* reproducir todo / aleatorio */
+.controles{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.btn.grande{padding:9px 16px;font-size:14px;border-radius:10px}
+.btn.grande.prim{background:var(--rojo);border-color:var(--rojo);color:#fff}
+.btn[aria-pressed=true]{background:rgba(224,49,63,.15);border-color:var(--rojo);color:#fff}
+/* comentarios y dedicatorias */
+.coments{display:grid;gap:10px}
+.coment{padding:14px 16px;border-radius:14px;background:var(--tarjeta);border:1px solid var(--borde)}
+.coment b{color:#fff;font-size:14px}
+.coment .para{color:var(--rojo);font-weight:600;font-size:13px}
+.coment p{font-size:14.5px;margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere}
+.coment small{color:var(--gris);font-size:12px}
+form.escribir{display:grid;gap:10px;margin-top:16px;padding:18px;border-radius:16px;background:var(--tarjeta);border:1px solid var(--borde)}
+form.escribir .fila{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:560px){form.escribir .fila{grid-template-columns:1fr}}
+form.escribir label{font-size:12.5px;font-weight:600;color:var(--gris);display:grid;gap:5px}
+form.escribir input[type=text],form.escribir textarea{font:15px Inter,sans-serif;color:#fff;background:rgba(0,0,0,.35);border:1px solid var(--borde);border-radius:10px;padding:10px 12px;width:100%}
+form.escribir textarea{min-height:92px;resize:vertical}
+form.escribir .acepto{display:flex;gap:8px;align-items:flex-start;font-weight:400;color:var(--plata);font-size:13px}
+form.escribir .acepto input{margin-top:3px;accent-color:var(--rojo)}
+form.escribir .acepto a{color:var(--plata)}
+form.escribir .trampa{position:absolute;left:-5000px;width:1px;height:1px;overflow:hidden}
+form.escribir .pie{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+form.escribir .estado{font-size:13px;color:var(--gris)}
+dialog.letra .coments{margin-top:14px}
 /* reproductor fijo */
 .reproductor{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:30;display:none;align-items:center;gap:12px;width:min(560px,calc(100% - 24px));padding:10px 14px;border-radius:16px;background:rgba(19,11,30,.92);backdrop-filter:blur(10px);border:1px solid rgba(224,49,63,.45);box-shadow:0 14px 40px rgba(0,0,0,.5)}
 .reproductor.visible{display:flex}
@@ -122,7 +147,7 @@ footer p+p{margin-top:6px}
 <body>
 <header class="cabecera"><div class="envoltura">
  <a class="marca" href="#inicio">ASUKA<b>✦</b></a>
- <nav class="menu"><a href="#musica">Música</a><a href="#videos">Vídeos</a><a href="#galeria">Galería</a><a href="#quien">Quién soy</a><a href="#contacto">Contacto</a></nav>
+ <nav class="menu"><a href="#musica">Música</a><a href="#dedicatorias" id="menu-dedic" hidden>Dedicatorias</a><a href="#videos">Vídeos</a><a href="#galeria">Galería</a><a href="#quien">Quién soy</a><a href="#contacto">Contacto</a></nav>
 </div></header>
 
 <main class="envoltura" id="inicio">
@@ -140,6 +165,7 @@ footer p+p{margin-top:6px}
  <section id="musica">
   <div class="titulo-sec"><h2>Mi música</h2><span class="nota" id="nota-musica">Escúchala y descárgala gratis</span></div>
   <div class="filtros" id="filtros" role="group" aria-label="Filtrar canciones"></div>
+  <div class="controles"><button class="btn grande prim" id="todo">▶ Reproducir todo</button><button class="btn grande" id="aleatorio" aria-pressed="false">🔀 Aleatorio</button></div>
   <div class="canciones" id="canciones"></div>
   <button class="btn mas" id="mas" hidden>Ver más canciones</button>
  </section>
@@ -154,21 +180,27 @@ footer p+p{margin-top:6px}
   <div class="galeria" id="fotos"></div>
  </section>
 
+ <section id="dedicatorias" hidden>
+  <div class="titulo-sec"><h2>Dedicatorias</h2><span class="nota">Déjale un mensaje a Asuka o dedícale una canción a alguien</span></div>
+  <div class="coments" id="coments-pagina"></div>
+  <div id="form-pagina"></div>
+ </section>
+
  <section id="quien">
   <div class="titulo-sec"><h2>Quién soy</h2></div>
   <div class="quien">
    <div class="caja"><h3>Asuka</h3><p id="bio">Soy Asuka, de Sevilla. Paso el día entre la Xbox, maratones de anime y el gimnasio. Me van los retos difíciles, en el juego y con la barra. Sin filtros y sin drama.</p></div>
    <div class="caja"><h3>Detrás de la IA</h3>
     <p>Asuka es un personaje digital: sus fotos, sus vídeos, su voz y su música se crean con inteligencia artificial. No es una persona real y nunca lo esconde.</p>
-    <p>Detrás hay un equipo humano que decide qué se publica. Las canciones se componen con modelos de IA abiertos y su descarga es gratuita para uso personal.</p>
+    <p>Detrás hay un equipo humano que decide qué se publica. Las canciones se componen con modelos de IA abiertos y su descarga es gratuita para uso personal (no comercial).</p>
    </div>
   </div>
  </section>
 
  <section id="contacto">
   <div class="caja contacto">
-   <h2 style="justify-content:center">Colaboraciones</h2>
-   <p class="nota" style="margin-top:8px">¿Marca, evento o proyecto? Escríbeme.</p>
+   <h2 style="justify-content:center">Contacto</h2>
+   <p class="nota" style="margin-top:8px">¿Quieres decirme algo en privado? Escríbeme.</p>
    <a class="correo" id="correo" href="#">Escribir un correo</a>
   </div>
  </section>
@@ -177,11 +209,13 @@ footer p+p{margin-top:6px}
 <footer><div class="envoltura">
  <p>© <span id="anio"></span> Asuka Kamado Ackerman · personaje digital creado con IA</p>
  <p>Esta web no usa cookies ni mide visitas. Actualizado el <span id="actualizado">—</span>.</p>
+ <p><a href="normas.html">Normas de uso</a> · <a href="privacidad.html">Privacidad</a></p>
 </div></footer>
 
 <dialog class="letra" id="dialogo-letra" aria-labelledby="letra-titulo">
  <button class="cerrar" aria-label="Cerrar" onclick="this.closest('dialog').close()">×</button>
  <h3 id="letra-titulo"></h3><div class="etiq" id="letra-etiq"></div><div class="texto" id="letra-texto"></div>
+ <div id="cancion-coments" hidden><h3 style="font-size:24px;margin-top:22px">Comentarios</h3><div class="coments" id="coments-cancion"></div><div id="form-cancion"></div></div>
 </dialog>
 
 <div class="reproductor" id="reproductor" aria-live="polite">
@@ -227,13 +261,14 @@ function pintarCanciones(){
     <div class="portada"><img src="${esc(c.portada)}" alt="" loading="lazy" width="84" height="84"><button class="tocar" aria-label="Escuchar ${esc(c.titulo)}">${actual && actual.id===c.id && !audio.paused ? PAUSA : PLAY}</button></div>
     <div><h3>${esc(c.titulo)}</h3><div class="etiq"><b>${esc(c.estilo)}</b> · ${esc(c.fecha_txt)}${c.duracion ? " · "+esc(c.duracion) : ""}</div>
      <div class="barra" aria-hidden="true"><i></i></div>
-     <div class="acciones"><a class="btn" href="${esc(c.mp3)}" download="${esc(c.descarga)}">${BAJAR} Descargar</a>${c.letra ? `<button class="btn ver-letra">${LETRA} Letra</button>` : ""}</div></div>
+     <div class="acciones"><a class="btn" href="${esc(c.mp3)}" download="${esc(c.descarga)}">${BAJAR} Descargar</a>${c.letra ? `<button class="btn ver-letra">${LETRA} Letra</button>` : ""}${COM.ok ? `<button class="btn ver-coms">💬 Comentar</button>` : ""}</div></div>
    </article>`).join("");
   $("mas").hidden = l.length <= mostradas;
   $("canciones").querySelectorAll(".cancion").forEach(el => {
     const c = datos.canciones.find(x => x.id === el.dataset.id);
     el.querySelector(".tocar").onclick = () => tocar(c);
     const vl = el.querySelector(".ver-letra"); if (vl) vl.onclick = () => verLetra(c);
+    const vc = el.querySelector(".ver-coms"); if (vc) vc.onclick = () => verLetra(c, true);
     el.querySelector(".barra").onclick = ev => { if (actual && actual.id === c.id && audio.duration) { const r = ev.currentTarget.getBoundingClientRect(); audio.currentTime = (ev.clientX - r.left) / r.width * audio.duration; } };
   });
 }
@@ -245,21 +280,86 @@ function tocar(c){
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = new MediaMetadata({title:c.titulo, artist:"Asuka Kamado Ackerman", album:c.categoria, artwork:[{src:c.portada, sizes:"512x512", type:"image/jpeg"}]});
   pintarCanciones();
 }
-function verLetra(c){
+function verLetra(c, aComentarios){
   $("letra-titulo").textContent = c.titulo; $("letra-etiq").textContent = c.estilo + " · " + c.fecha_txt;
+  $("cancion-coments").hidden = !COM.ok;
+  if (COM.ok) { cargarComentarios(c.id, $("coments-cancion")); formulario($("form-cancion"), c.id, c.titulo); }
   const ES = {intro:"Intro", verse:"Verso", "pre-chorus":"Preestribillo", prechorus:"Preestribillo", chorus:"Estribillo",
               bridge:"Puente", outro:"Final", hook:"Gancho", interlude:"Interludio", "final chorus":"Estribillo final"};
   $("letra-texto").innerHTML = esc(c.letra).replace(/^\[(.+?)\][ \t]*\n?/gm, (m, p) => {
     const k = p.trim().toLowerCase(), base = k.replace(/\s*\d+$/, ""), n = (k.match(/\d+$/) || [""])[0];
     return `<span class="parte">${(ES[k] || ES[base] || p) + (ES[k] || !n ? "" : " " + n)}</span>`; });
   $("dialogo-letra").showModal();
+  if (aComentarios) setTimeout(() => $("cancion-coments").scrollIntoView({block: "start"}), 50);
 }
 audio.addEventListener("play", () => { $("rep-boton").innerHTML = PAUSA; $("rep-boton").setAttribute("aria-label","Pausa"); pintarCanciones(); });
 audio.addEventListener("pause", () => { $("rep-boton").innerHTML = PLAY; $("rep-boton").setAttribute("aria-label","Reproducir"); pintarCanciones(); });
 audio.addEventListener("timeupdate", () => { const el = document.querySelector(`.cancion[data-id="${CSS.escape(actual?.id||"")}"] .barra i`); if (el && audio.duration) el.style.width = (audio.currentTime/audio.duration*100)+"%"; });
-audio.addEventListener("ended", () => { const l = lista(); const i = l.findIndex(x => x.id === actual?.id); if (i >= 0 && i+1 < l.length) tocar(l[i+1]); });
+let aleatorio = false, orden = [];
+function siguiente(){
+  const l = lista(); if (!l.length) return;
+  if (aleatorio) {
+    if (!orden.length) orden = l.map(x => x.id).filter(id => id !== actual?.id).sort(() => Math.random() - .5);
+    const id = orden.shift(); const c = l.find(x => x.id === id); if (c) tocar(c);
+  } else {
+    const i = l.findIndex(x => x.id === actual?.id); tocar(l[(i + 1) % l.length]);
+  }
+}
+audio.addEventListener("ended", siguiente);
+$("todo").onclick = () => { const l = lista(); if (!l.length) return; orden = []; if (aleatorio) { actual = null; siguiente(); } else { actual = null; tocar(l[0]); } };
+$("aleatorio").onclick = () => { aleatorio = !aleatorio; orden = []; $("aleatorio").setAttribute("aria-pressed", aleatorio); };
+if ("mediaSession" in navigator) navigator.mediaSession.setActionHandler("nexttrack", siguiente);
 $("rep-boton").onclick = () => audio.paused ? audio.play() : audio.pause();
 $("mas").onclick = () => { mostradas += 12; pintarCanciones(); };
+
+// ---- comentarios y dedicatorias: se guardan en Supabase y no se ven hasta que Athena (o Dani) los aprueba
+let COM = {ok: false};
+const fechaCorta = iso => { const d = new Date(iso); return d.toLocaleDateString("es-ES", {day: "numeric", month: "short", year: "numeric"}); };
+async function api(ruta, opciones = {}){
+  const h = {apikey: COM.clave, "Content-Type": "application/json", ...(opciones.headers || {})};
+  if (COM.clave.startsWith("eyJ")) h.Authorization = "Bearer " + COM.clave;
+  return fetch(COM.url + "/rest/v1/" + ruta, {...opciones, headers: h});
+}
+async function cargarComentarios(cancion, caja){
+  caja.innerHTML = '<p class="vacio">Cargando…</p>';
+  try {
+    const filtro = cancion ? "cancion=eq." + encodeURIComponent(cancion) : "cancion=is.null";
+    const r = await api(`comentarios?select=nombre,para,texto,tipo,creado&estado=eq.publicado&${filtro}&order=creado.desc&limit=60`);
+    const l = r.ok ? await r.json() : [];
+    caja.innerHTML = l.length ? l.map(x => `<div class="coment"><b>${esc(x.nombre)}</b>${x.para ? ` <span class="para">→ para ${esc(x.para)}</span>` : ""}<p>${esc(x.texto)}</p><small>${fechaCorta(x.creado)}</small></div>`).join("")
+      : `<p class="vacio">${cancion ? "Aún no hay comentarios. ¡Sé el primero!" : "Aún no hay dedicatorias. ¡Deja la primera!"}</p>`;
+  } catch { caja.innerHTML = '<p class="vacio">No se han podido cargar ahora.</p>'; }
+}
+function formulario(caja, cancion, titulo){
+  const t0 = Date.now();
+  caja.innerHTML = `<form class="escribir" novalidate>
+    <div class="fila"><label>Tu nombre o apodo<input type="text" name="nombre" maxlength="40" required autocomplete="nickname"></label>
+    <label>${cancion ? "Dedicada a (opcional)" : "Para (opcional)"}<input type="text" name="para" maxlength="40" placeholder="${cancion ? "alguien especial" : "Asuka, un amigo…"}"></label></div>
+    <label>${cancion ? "Tu comentario sobre «" + esc(titulo) + "»" : "Tu mensaje o dedicatoria"}<textarea name="texto" maxlength="500" required></textarea></label>
+    <div class="trampa" aria-hidden="true"><label>Web<input type="text" name="web" tabindex="-1" autocomplete="off"></label></div>
+    <label class="acepto"><input type="checkbox" name="acepto" required> <span>Tengo 14 años o más y acepto las <a href="normas.html" target="_blank">normas</a> y la <a href="privacidad.html" target="_blank">privacidad</a>. No escribo datos personales.</span></label>
+    <div class="pie"><span class="estado">Se publica cuando se revisa.</span><button class="btn grande prim" type="submit">Enviar</button></div></form>`;
+  const f = caja.querySelector("form"), est = f.querySelector(".estado");
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    const nombre = f.nombre.value.trim(), texto = f.texto.value.trim(), para = f.para.value.trim();
+    if (f.web.value || Date.now() - t0 < 4000) { est.textContent = "Enviado. Gracias."; f.reset(); return; }   // robots
+    if (nombre.length < 2 || texto.length < 3) { est.textContent = "Escribe tu nombre y un mensaje."; return; }
+    if (!f.acepto.checked) { est.textContent = "Tienes que aceptar las normas."; return; }
+    if (/(https?:\/\/|www\.|@\w+\.\w+|\d{3}[\s.-]?\d{3}[\s.-]?\d{3})/i.test(texto + " " + para)) { est.textContent = "Sin enlaces, correos ni teléfonos, por favor."; return; }
+    const ultimo = +(localStorage.getItem("asuka_ultimo") || 0);
+    if (Date.now() - ultimo < 60000) { est.textContent = "Espera un minuto antes de enviar otro."; return; }
+    f.querySelector("button").disabled = true; est.textContent = "Enviando…";
+    try {
+      const r = await api("comentarios", {method: "POST", headers: {Prefer: "return=minimal"},
+        body: JSON.stringify({nombre, texto, para: para || null, cancion: cancion || null, tipo: cancion ? "comentario" : "dedicatoria"})});
+      if (!r.ok) throw 0;
+      try { localStorage.setItem("asuka_ultimo", Date.now()); } catch {}
+      est.textContent = "¡Recibido! Aparecerá en cuanto se revise."; f.reset();
+    } catch { est.textContent = "No se ha podido enviar. Prueba más tarde."; }
+    f.querySelector("button").disabled = false;
+  };
+}
 
 function pintarVideos(v){
   $("lista-videos").innerHTML = (v||[]).length ? v.map(x => `<a class="video" href="${esc(x.url)}" target="_blank" rel="noopener"><p>${esc(x.texto)}</p><span>${esc(x.red)} · ${esc(x.fecha_txt)}</span></a>`).join("") : '<p class="vacio">Pronto.</p>';
@@ -271,10 +371,15 @@ fetch("datos.json?v=" + Date.now()).then(r => r.json()).then(d => {
   datos = d;
   if (d.lema) $("lema").textContent = d.lema;
   if (d.bio) $("bio").textContent = d.bio;
-  if (d.correo) $("correo").href = "mailto:" + d.correo + "?subject=Colaboraci%C3%B3n%20con%20Asuka";
+  if (d.correo) $("correo").href = "mailto:" + d.correo + "?subject=Hola%20Asuka";
   if (d.foto_principal) $("foto-principal").src = d.foto_principal;
   $("actualizado").textContent = d.actualizado || "—";
   $("nota-musica").textContent = `${d.canciones.length} canciones · escúchalas y descárgalas gratis`;
+  if (d.comentarios && d.comentarios.url && d.comentarios.clave) {
+    COM = {ok: true, url: d.comentarios.url.replace(/\/$/, ""), clave: d.comentarios.clave};
+    $("dedicatorias").hidden = false; $("menu-dedic").hidden = false;
+    cargarComentarios(null, $("coments-pagina")); formulario($("form-pagina"), null, "");
+  }
   pintarRedes(d.redes); pintarFiltros(); pintarCanciones(); pintarVideos(d.videos); pintarFotos(d.fotos);
 }).catch(() => { $("canciones").innerHTML = '<p class="vacio">No se ha podido cargar la música. Prueba en un momento.</p>'; });
 $("anio").textContent = new Date().getFullYear();

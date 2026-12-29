@@ -166,6 +166,17 @@
 .sit-prog { background: rgba(120,140,255,.15); color: #aab4ff; }
 .sit-manual { background: rgba(230,80,80,.18); color: #ff9a9a; }
 details.opciones summary { cursor: pointer; opacity: .7; font-size: .85em; margin-top: .3em; }
+.web-fotos { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:8px; margin-top:8px; }
+.web-foto img { width:100%; aspect-ratio:4/5; object-fit:cover; border-radius:6px; display:block; }
+.web-foto.oculta img { opacity:.3; }
+.web-foto.es-portada img { outline:3px solid #e0313f; }
+.web-foto .fila button { padding:2px 8px; }
+.coment-web.pendiente { border-color:#f0c060; }
+.coment-web .fuerte { font-weight:700; margin-top:4px; }
+.web-canciones { display:grid; gap:4px; max-height:420px; overflow:auto; }
+.fila-cancion { display:flex; gap:8px; align-items:center; }
+#v-web label { display:grid; gap:4px; margin-bottom:8px; }
+#v-web input, #v-web textarea { width:100%; }
 </style>
 </head>
 <body>
@@ -192,6 +203,7 @@ details.opciones summary { cursor: pointer; opacity: .7; font-size: .85em; margi
   <button data-v="coms"><b>💬</b>Comentarios<span class="globo" id="g-coms" hidden></span></button>
   <button data-v="material"><b>▦</b>Material</button>
   <button data-v="videos"><b>▶</b>Vídeos</button>
+  <button data-v="web"><b>🌐</b>Web<span class="globo" id="g-web" hidden></span></button>
   <button data-v="diario"><b>☰</b>Diario</button>
   <button data-v="mas"><b>⋯</b>Más</button>
 </nav>
@@ -215,6 +227,20 @@ details.opciones summary { cursor: pointer; opacity: .7; font-size: .85em; margi
     <h2>Clips con movimiento</h2><div class="clips" id="clips"></div>
   </section>
   <section class="vista" id="v-videos"><h2>Vídeos</h2><div class="videos" id="videos"><span class="vacio">Todavía no hay vídeos.</span></div></section>
+  <section class="vista" id="v-web">
+    <h2>Web de Asuka</h2>
+    <div class="caja peq" id="web-estado"></div>
+    <h2>Comentarios y dedicatorias</h2><div id="web-coms" class="vacio peq"></div>
+    <h2>Portada y galería</h2>
+    <p class="vacio peq">Por defecto, la portada es la foto con más «me gusta» de Instagram y la galería va de más a menos. Toca una foto: ★ portada · 📌 fijar en la galería · 🚫 ocultar.</p>
+    <div class="caja peq" id="web-portada"></div>
+    <div class="web-fotos" id="web-fotos"></div>
+    <h2>Textos</h2>
+    <div class="caja"><label class="peq">Lema (debajo del nombre)<input id="web-lema" maxlength="160"></label>
+      <label class="peq">Quién soy<textarea id="web-bio" maxlength="900" rows="5"></textarea></label>
+      <button id="web-textos">Guardar textos</button></div>
+    <h2>Canciones en la web</h2><div class="web-canciones peq" id="web-canciones"></div>
+  </section>
   <section class="vista" id="v-diario"><h2>Diario</h2><div id="diario" class="vacio">Todavía no hay nada apuntado.</div></section>
   <section class="vista mas" id="v-mas">
     <h2>Más</h2>
@@ -311,7 +337,7 @@ function pintar(d) {
     const ir = el("button", "Enviar"); ir.onclick = () => enviar(inp.value.trim());
     f.append(si, no, inp, ir); c.appendChild(f); pq.appendChild(c);
   }
-  pintarHoy(d); pintarComs(d); pintarMaterial(d); pintarVideos(d); pintarDiario(d); pintarMas(d);
+  pintarHoy(d); pintarComs(d); pintarMaterial(d); pintarVideos(d); pintarDiario(d); pintarMas(d); pintarWeb(d);
 }
 
 function pintarHoy(d) {
@@ -464,6 +490,63 @@ function pintarVideos(d) {
     f.onclick = () => visor(v.titulo, r); c.appendChild(f);
   });
   if (!c.childNodes.length) c.appendChild(el("span", "Todavía no hay vídeos.", "vacio"));
+}
+
+// ---------------- web de Asuka (29/12/2026): Dani administra desde aquí; Athena sube los cambios
+const web = (que, extra) => accion(Object.assign({ tipo: "web", que }, extra || {})).then(r => r && r.ok && aviso(r.aviso || "Hecho."));
+function pintarWeb(d) {
+  const w = d.web_admin || {}; if (!w || !$("v-web")) return;
+  const es = $("web-estado"); es.textContent = "";
+  es.appendChild(el("div", w.usuario ? "Dirección: https://" + w.usuario + ".github.io" : "Aún sin publicar: falta la cuenta de GitHub de Asuka."));
+  if (w.ultima) es.appendChild(el("div", "Última subida: " + w.ultima));
+  const ya = el("button", "⟳ Actualizar la web ahora"); ya.onclick = () => web("actualizar"); es.appendChild(ya);
+  // comentarios
+  const cc = $("web-coms"); cc.textContent = "";
+  const pend = (w.comentarios || []).filter(c => c.estado === "pendiente");
+  $("g-web").hidden = !pend.length; $("g-web").textContent = pend.length;
+  if (!w.comentarios_activos) cc.textContent = "Los comentarios se activan cuando estén puestas las claves de Supabase.";
+  else if (!(w.comentarios || []).length) cc.textContent = "Todavía no ha escrito nadie.";
+  (w.comentarios || []).forEach(c => {
+    const b = el("div", null, "caja coment-web " + c.estado);
+    b.appendChild(el("div", (c.estado === "pendiente" ? "⏳ Pendiente" : c.estado === "publicado" ? "✔ Publicado" : "✖ Rechazado")
+      + " · #" + c.id + " · " + (c.cancion ? "canción «" + c.cancion + "»" : "dedicatorias") + " · " + (c.creado || "").slice(0, 16).replace("T", " "), "peq"));
+    b.appendChild(el("div", (c.nombre || "") + (c.para ? " → " + c.para : ""), "fuerte"));
+    b.appendChild(el("div", c.texto || ""));
+    if (c.motivo) b.appendChild(el("div", "Motivo: " + c.motivo, "peq vacio"));
+    const f = el("div", null, "fila");
+    if (c.estado !== "publicado") { const p = el("button", "Publicar", "ok"); p.onclick = () => web("comentario", { id: c.id, accion: "publicar" }); f.appendChild(p); }
+    if (c.estado !== "rechazado") { const r = el("button", "Rechazar", "mal"); r.onclick = () => web("comentario", { id: c.id, accion: "rechazar" }); f.appendChild(r); }
+    const x = el("button", "Borrar"); x.onclick = () => { if (confirm("¿Borrar el mensaje #" + c.id + " para siempre?")) web("comentario", { id: c.id, accion: "borrar" }); }; f.appendChild(x);
+    b.appendChild(f); cc.appendChild(b);
+  });
+  // portada y galería
+  const pp = $("web-portada"); pp.textContent = "";
+  pp.appendChild(el("span", w.portada ? "Portada fijada por ti: " + w.portada + " " : "Portada automática (la de más «me gusta»). "));
+  if (w.portada) { const a = el("button", "Volver a automática"); a.onclick = () => web("portada", { archivo: "" }); pp.appendChild(a); }
+  const g = $("web-fotos"); g.textContent = "";
+  (w.fotos || []).forEach(f => {
+    const c = el("div", null, "web-foto" + (f.oculta ? " oculta" : "") + (f.portada ? " es-portada" : ""));
+    const i = el("img"); i.loading = "lazy"; i.src = mini(f.rel, 240); c.appendChild(i);
+    c.appendChild(el("div", (f.me_gusta != null ? "♥ " + f.me_gusta : "♥ ?") + (f.alcance != null ? " · " + f.alcance + " alc." : "") + (f.portada ? " · ★" : "") + (f.fija ? " · 📌" : "") + (f.oculta ? " · 🚫" : ""), "peq"));
+    const fila = el("div", null, "fila");
+    const b1 = el("button", "★"); b1.title = "Poner de portada"; b1.onclick = () => web("portada", { archivo: f.archivo });
+    const b2 = el("button", "📌"); b2.title = "Fijar en la galería / quitar"; b2.onclick = () => web("fijar", { archivo: f.archivo });
+    const b3 = el("button", "🚫"); b3.title = "Ocultar en la web / volver a mostrar"; b3.onclick = () => web("ocultar_foto", { archivo: f.archivo });
+    fila.append(b1, b2, b3); c.appendChild(fila); g.appendChild(c);
+  });
+  // textos (sin pisar lo que esté escribiendo)
+  if (document.activeElement !== $("web-lema")) $("web-lema").value = w.lema || "";
+  if (document.activeElement !== $("web-bio")) $("web-bio").value = w.bio || "";
+  $("web-textos").onclick = () => web("textos", { lema: $("web-lema").value, bio: $("web-bio").value });
+  // canciones
+  const lc = $("web-canciones"); lc.textContent = "";
+  (w.canciones || []).forEach(c => {
+    const f = el("label", null, "fila-cancion");
+    const chk = el("input"); chk.type = "checkbox"; chk.checked = !c.oculta;
+    chk.onchange = () => web("cancion", { titulo: c.titulo, ocultar: !chk.checked });
+    f.append(chk, el("span", c.titulo + " · " + (c.fecha || "")));
+    lc.appendChild(f);
+  });
 }
 
 function pintarDiario(d) {

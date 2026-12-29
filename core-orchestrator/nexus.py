@@ -149,7 +149,7 @@ ORDEN = ["nombre", "biblia", "retrato", "bios", "correo", "cuentas", "voz", "pri
 PANEL = ("id", "hechos", "orden", "titulos", "pregunta", "ocupado", "refrescado", "cola", "videos", "portadas",
          "perfil", "cuentas", "redes", "enlaces", "subida", "conectadas", "youtube", "comentarios", "referencias",
          "clips", "mezcla", "estadisticas", "mejores", "diario", "archivos", "prompts_lista", "prompts_pendientes",
-         "todo_hecho", "aprobacion", "aprobacion_horas", "auto_publicar", "ui_v")   # claves que usa ui/nexus.html
+         "todo_hecho", "aprobacion", "aprobacion_horas", "auto_publicar", "ui_v", "web_admin")   # claves que usa ui/nexus.html
 TITULOS = {"nombre": "Nombre y usuario", "biblia": "Biblia del personaje", "retrato": "Retrato y foto de perfil",
            "bios": "Biografías por red", "correo": "Correo del personaje", "cuentas": "Cuentas en las redes",
            "voz": "Voz del personaje", "primer_video": "Primer vídeo", "conexiones": "Publicación automática",
@@ -1563,6 +1563,24 @@ class Nexus:
             self._en_hilo("ranking", lambda: self.avisar("Asuka: " + self.reel_fotos(publicar=not prueba, ranking=True)))
             return Respuesta("Monto un ranking «Top 5» con sus fotos en 3D, texto en pantalla y una de sus canciones. "
                              "Te aviso.")
+        m = re.search(r"\b(aprueba|publica|borra|rechaza|quita)\w*\s+(?:el\s+)?comentario\s+#?(\d+)", t)
+        if m:                                                                   # 29/12: moderar desde Telegram
+            accion = "publicar" if m.group(1).startswith(("aprueb", "public")) else "borrar"
+            r = self.accion_web({"que": "comentario", "id": m.group(2), "accion": accion})
+            return Respuesta((f"Comentario #{m.group(2)} " + ("publicado." if accion == "publicar" else "borrado."))
+                             if r.get("ok") else f"No he podido: {r.get('error')}")
+        m = re.search(r"\b(oculta|quita|muestra|vuelve a poner)\b\s+(?:la\s+)?cancion\s+[«\"]?(.+?)[»\"]?\s+(?:de|en)\s+la\s+web\b", t)
+        if m:
+            ocultar = m.group(1) in ("oculta", "quita")
+            ind = self._indice(NX / "canciones")
+            tit = next((c["titulo"] for c in ind if normalizar(c.get("titulo", "")) == m.group(2).strip()), None)
+            if not tit:
+                return Respuesta("No encuentro esa canción. Mira los títulos en la pestaña «Web» de Nexus.")
+            self.accion_web({"que": "cancion", "titulo": tit, "ocultar": ocultar})
+            return Respuesta(f"«{tit}» {'oculta' if ocultar else 'visible otra vez'} en la web (se actualiza en unos minutos).")
+        if re.search(r"\bportada (de la web )?automatica\b", t):
+            self.accion_web({"que": "portada", "archivo": ""})
+            return Respuesta("La portada de la web vuelve a ser automática: la foto con más «me gusta».")
         if re.search(r"\b(web|pagina|app)\b.*\basuka\b|\bweb\b", t) and re.search(
                 r"\b(actualiza|sube|rehaz|publica|github|usuario|clave|estado|como va)\b", t):   # 29/12: web de Asuka
             import web_asuka
@@ -2212,6 +2230,8 @@ class Nexus:
     def accion(self, j: dict) -> dict:
         """Botones de la página: publicado / descartar / publicar en YouTube / responder un comentario."""
         tipo = j.get("tipo")
+        if tipo == "web":                                   # 29/12: pestaña «Web» (administración de la web)
+            return self.accion_web(j)
         if tipo == "publicar":
             c = next((x for x in self.e.get("cola", []) if x["id"] == j.get("id")), None)
             if not c:
@@ -4293,12 +4313,108 @@ class Nexus:
             txt = (f"Web de Asuka: {r['canciones']} canciones ({r['mb']} MB), {r['fotos']} fotos, {r['videos']} vídeos "
                    f"y {r['redes']} redes. {sub[0].upper() + sub[1:]}.")
             self.log("nexus: " + txt)
+            self.e["web_ultima"] = time.strftime("%d/%m %H:%M") + " · " + sub
             return txt
         except Exception as ex:
             self.log(f"nexus: web de Asuka: {ex!r}"[:200])
             return f"No he podido actualizar la web ({str(ex)[:120]})."
         finally:
             self._web_ocupada = False
+
+    def _web_admin(self) -> dict:
+        """Lo que enseña la pestaña «Web» del panel (comentarios en caché 2 min, para no llamar a Supabase sin parar)."""
+        import web_asuka
+        cfg = dict(self.e.get("web") or {})
+        out = {"usuario": cfg.get("usuario", ""), "lema": cfg.get("lema", ""), "bio": cfg.get("bio", ""),
+               "portada": cfg.get("portada", ""), "comentarios_activos": web_asuka.comentarios_activos(),
+               "ultima": self.e.get("web_ultima", "")}
+        try:
+            out["fotos"] = web_asuka.ranking_fotos(self, 24)
+        except Exception as ex:
+            out["fotos"], out["error_fotos"] = [], str(ex)[:120]
+        ocultas = {o.lower() for o in (cfg.get("canciones_ocultas") or [])}
+        tit, vistos = [], set()
+        for c in sorted(self._indice(NX / "canciones"), key=lambda x: x.get("fecha", ""), reverse=True):
+            t = (c.get("titulo") or "").strip()
+            if t and t.lower() not in vistos:
+                vistos.add(t.lower())
+                tit.append({"titulo": t, "fecha": c.get("fecha", ""), "oculta": t.lower() in ocultas})
+        out["canciones"] = tit[:200]
+        if out["comentarios_activos"]:
+            cache = getattr(self, "_web_coms", (0, []))
+            if time.time() - cache[0] > 120:
+                try:
+                    cache = (time.time(), web_asuka.ultimos(40))
+                except Exception as ex:
+                    cache = (time.time(), [])
+                    out["error_coms"] = str(ex)[:120]
+                self._web_coms = cache
+            out["comentarios"] = cache[1]
+        return out
+
+    def accion_web(self, j: dict) -> dict:
+        """Botones de la pestaña «Web» (Dani es el administrador): portada, galería, canciones, textos y comentarios."""
+        import web_asuka
+        cfg = self.e.setdefault("web", {})
+        que = j.get("que")
+        arch = str(j.get("archivo", ""))
+        if que == "portada":
+            cfg["portada"] = arch or ""                        # "" = automática (la de más «me gusta»)
+        elif que == "fijar":
+            l = cfg.setdefault("galeria_fija", [])
+            (l.remove(arch) if arch in l else l.append(arch))
+        elif que == "ocultar_foto":
+            l = cfg.setdefault("fotos_ocultas", [])
+            (l.remove(arch) if arch in l else l.append(arch))
+            if cfg.get("portada") == arch:
+                cfg["portada"] = ""
+        elif que == "cancion":
+            l = cfg.setdefault("canciones_ocultas", [])
+            t = str(j.get("titulo", "")).strip()
+            if j.get("ocultar") and t not in l:
+                l.append(t)
+            elif not j.get("ocultar") and t in l:
+                l.remove(t)
+        elif que == "textos":
+            cfg["lema"] = str(j.get("lema", ""))[:160].strip()
+            cfg["bio"] = str(j.get("bio", ""))[:900].strip()
+        elif que == "comentario":
+            try:
+                cid, accion = int(j.get("id")), j.get("accion")
+                if accion == "publicar":
+                    web_asuka.marcar(cid, "publicado")
+                elif accion == "rechazar":
+                    web_asuka.marcar(cid, "rechazado", "rechazado por Dani")
+                elif accion == "borrar":
+                    web_asuka.borrar(cid)
+                self._web_coms = (0, [])
+                return {"ok": True}
+            except Exception as ex:
+                return {"ok": False, "error": str(ex)[:160]}
+        elif que != "actualizar":
+            return {"ok": False, "error": "acción desconocida"}
+        self._guardar()
+        threading.Thread(target=self.actualizar_web, daemon=True, name="web-asuka").start()
+        return {"ok": True, "aviso": "Guardado. La web se actualiza en unos minutos."}
+
+    def _comentarios_rutina(self) -> None:
+        """Cada 10 min: modera los comentarios y dedicatorias de la web; lo dudoso, a Dani por Telegram."""
+        import web_asuka
+        if not web_asuka.comentarios_activos() or time.time() - getattr(self, "_coms_t", 0) < 600:
+            return
+        self._coms_t = time.time()
+        try:
+            for c in web_asuka.moderar(self):
+                donde = f"en «{c['cancion']}»" if c.get("cancion") else "en el libro de dedicatorias"
+                self.avisar(f"💬 Web de Asuka, mensaje dudoso #{c['id']} {donde}:\n«{c.get('texto', '')[:300]}» — "
+                            f"{c.get('nombre', '')}{' → ' + c['para'] if c.get('para') else ''}\nMotivo: {c.get('motivo')}\n"
+                            f"Responde «nexus, aprueba comentario {c['id']}» o «nexus, borra comentario {c['id']}».")
+            if self.e.get("coms_limpieza") != time.strftime("%Y-%m-%d"):
+                self.e["coms_limpieza"] = time.strftime("%Y-%m-%d")
+                web_asuka.limpiar_rechazados()
+            self._web_coms = (0, [])
+        except Exception as ex:
+            self.log(f"nexus: comentarios de la web: {ex!r}"[:200])
 
     def _web_rutina(self) -> None:
         """Cada noche (desde las 21:00) rehace y sube la web con lo nuevo: canciones, fotos y vídeos."""
@@ -4395,6 +4511,7 @@ class Nexus:
                 self._informe_rutina()
                 self._ajustar_horas()
                 self._web_rutina()
+                self._comentarios_rutina()
                 self._fotos_kaggle_rutina()                     # Kaggle primero: son comprobaciones rápidas
                 self._canciones_rutina()
                 self._asmr_rutina()
@@ -7703,6 +7820,7 @@ class Nexus:
         e["subida"] = {k: v["subir"] for k, v in SUBIR.items()}
         e["conectadas"] = self.redes_conectadas()
         e["auto_publicar"] = self.e.get("auto_publicar", True)
+        e["web_admin"] = self._web_admin()                                # 29/12: administración de la web de Asuka
         e["aprobacion"] = self.e.get("aprobacion", True)                 # 17/12: el panel enseña qué ya está aprobado
         e["aprobacion_horas"] = float(self.e.get("aprobacion_horas") or 2)
         try:                                                 # 21/12: si cambia ui/nexus.html, la pestaña se recarga sola
