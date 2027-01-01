@@ -1581,7 +1581,7 @@ class Nexus:
         if re.search(r"\bportada (de la web )?automatica\b", t):
             self.accion_web({"que": "portada", "archivo": ""})
             return Respuesta("La portada de la web vuelve a ser automática: la foto con más «me gusta».")
-        if re.search(r"\b(web|pagina|app)\b.*\basuka\b|\bweb\b", t) and re.search(
+        if re.search(r"\b(web|pagina|app)\b.*\basuka\b|\bweb\b|\bgithub de asuka\b", t) and re.search(
                 r"\b(actualiza|sube|rehaz|publica|github|usuario|clave|estado|como va)\b", t):   # 29/12: web de Asuka
             import web_asuka
             m = re.search(r"\b(?:github|usuario)\b[^a-z0-9]*(?:de asuka )?(?:es )?([a-z0-9][a-z0-9-]{2,38})\s*$", t)
@@ -1954,6 +1954,14 @@ class Nexus:
                 out.add(Path(c.get("archivo", "")).name.split(".")[0])
         return out
 
+    def _historias_publicadas(self) -> set[str]:
+        """01/01/2027: fotos que ya salieron en historia (se perdían 1-2 historias al día por repetidas)."""
+        out = set(self.e.get("historias_publicadas", []))
+        for c in self.e.get("cola", []):
+            if c.get("tipo") == "historia" and (c.get("estado") == "publicado" or "ya está publicado" in str(c.get("error"))):
+                out.add(Path(c.get("archivo", "")).name.split(".")[0])
+        return out
+
     HORAS_HISTORIA = ("09:40", "14:10", "19:25", "22:20")   # 13/12/2026: las horas con más gente mirando historias
 
     def _historias_del_dia(self, cola: list, hoy: str, desde: str, usadas: set) -> list[dict]:
@@ -1983,11 +1991,12 @@ class Nexus:
                         felicita = False
             if mov and not clip_usado and random.random() < 0.5:
                 h, clip_usado = {"archivo": "", "rel": mov[-1]["archivo"]}, True
-            for _ in range(4):                              # solo fotos aptas para publicar
+            ya_h = self._historias_publicadas()
+            for _ in range(8):                              # solo fotos aptas y que no hayan salido ya en historia
                 if h:
                     break
                 f = self._foto_mezcla(usadas)
-                if f and f.get("apta") == "publica":
+                if f and f.get("apta") == "publica" and Path(f["archivo"]).stem not in ya_h:
                     h = f
             if not h:
                 continue
@@ -2529,9 +2538,13 @@ class Nexus:
             c["publicando"] = time.time()
         try:
             self._publicar_de_verdad(c)
+            st = Path(c.get("archivo", "")).name.split(".")[0]
             if c.get("tipo") == "foto" and c.get("estado") == "publicado":
-                st = Path(c.get("archivo", "")).name.split(".")[0]
                 self.e["fotos_feed_publicadas"] = (self.e.get("fotos_feed_publicadas", []) + [st])[-600:]
+            if c.get("tipo") == "historia" and c.get("estado") == "publicado":
+                self.e["historias_publicadas"] = (self.e.get("historias_publicadas", []) + [st])[-600:]
+            if c.get("estado") == "publicado" and c.get("url"):
+                c.pop("error", None)                    # 01/01: salió al reintentar; que no quede como fallo
         finally:
             c.pop("publicando", None)
             self._guardar()
