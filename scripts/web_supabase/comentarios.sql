@@ -17,8 +17,11 @@ create index if not exists comentarios_estado_cancion on public.comentarios (est
 
 alter table public.comentarios enable row level security;
 revoke all on public.comentarios from anon, authenticated;
-grant select (id, creado, cancion, tipo, nombre, para, texto) on public.comentarios to anon;
+grant select (id, creado, cancion, tipo, nombre, para, texto, estado) on public.comentarios to anon;  -- estado: para filtrar; RLS solo deja ver «publicado»
 grant insert (cancion, tipo, nombre, para, texto) on public.comentarios to anon;
+-- 01/01/2027: los proyectos nuevos de Supabase ya no dan permisos solos a las tablas nuevas; se dan aquí.
+grant usage on schema public to anon, service_role;
+grant select, insert, update, delete on public.comentarios to service_role;
 
 drop policy if exists "leer publicados" on public.comentarios;
 create policy "leer publicados" on public.comentarios for select to anon using (estado = 'publicado');
