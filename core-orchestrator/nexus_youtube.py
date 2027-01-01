@@ -20,6 +20,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import secrets
 import threading
 import time
@@ -195,9 +196,14 @@ class YouTube:
         c = self.canal()
         canal = dict(self.cfg.get("_branding", {}).get("channel", {}))
         desc = canal.get("description", "") or ""
-        if "instagram.com" in desc:
+        nuevas = [ln for ln in enlaces.splitlines() if ln.strip() and (re.search(r"https?://\S+", ln) is None
+                  or re.search(r"https?://\S+", ln).group(0) not in desc)]
+        if "instagram.com" in desc and not any("http" in ln for ln in nuevas):
             return False
-        canal["description"] = (desc.rstrip() + "\n\n" + enlaces).strip()[:1000]
+        if "instagram.com" in desc:                     # 01/01/2027: ya tenía sus redes; solo falta lo nuevo (la web)
+            canal["description"] = ("\n".join(x for x in nuevas if "http" in x) + "\n\n" + desc.strip()).strip()[:1000]
+        else:
+            canal["description"] = (desc.rstrip() + "\n\n" + enlaces).strip()[:1000]
         self._json("PUT", "channels", {"part": "brandingSettings"},
                    {"id": c["id"], "brandingSettings": {"channel": canal}})
         return True

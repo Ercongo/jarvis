@@ -448,6 +448,8 @@ GENEROS = {
                 "look": "épica urbana: chaqueta oscura, pelo al viento; azotea de noche con luces de la ciudad"},
 }
 
+from nexus_letrista import GENEROS_NUEVOS as _GENEROS_NUEVOS   # 01/01/2027: cantautor, rumba indie, synth-pop nocturno
+GENEROS.update(_GENEROS_NUEVOS)
 GENEROS_NORMALES = tuple(GENEROS)                      # los de siempre (rotan todo el año)
 GENEROS.update(_fiestas.GENEROS_FIESTA)                 # 24/12/2026: villancicos, sevillanas, marchas… solo en su época
 
@@ -879,7 +881,8 @@ class Nexus:
                              "curl -fsSL https://tailscale.com/install.sh | sh  y luego  sudo tailscale up  (te da un "
                              "enlace para entrar con tu cuenta de Google); 2) en el móvil, la app Tailscale con la misma "
                              "cuenta; 3) dime «nexus en el móvil» y te mando también el enlace de fuera.")
-        if re.search(r"\b(abre\w*|abrir|ensena\w*|muestra\w*|pon\w*)\b.*\b(panel|pagina|web)\b", t):
+        if re.search(r"\b(abre\w*|abrir|ensena\w*|muestra\w*|pon\w*)\b.*\b(panel|pagina|web)\b", t) \
+                and not re.search(r"\b(redes|enlaces?|bio|perfil(es)?)\b", t):
             abrir_web("http://127.0.0.1:8765/nexus")
             return Respuesta("Te abro la página de Asuka.")
         r = self._ordenes_material(t)
@@ -1578,6 +1581,12 @@ class Nexus:
                 return Respuesta("No encuentro esa canción. Mira los títulos en la pestaña «Web» de Nexus.")
             self.accion_web({"que": "cancion", "titulo": tit, "ocultar": ocultar})
             return Respuesta(f"«{tit}» {'oculta' if ocultar else 'visible otra vez'} en la web (se actualiza en unos minutos).")
+        if re.search(r"\b(pon|agrega|anade|mete)\w* (la )?web\b.*\bredes\b|\benlace\w* (a|de) la web\b", t):
+            self.e["enlaces_t"] = 0
+            self._en_hilo("enlaces", lambda: (self._enlaces_rutina(), "Enlaces a la web puestos donde hay API (YouTube, "
+                                               "y Facebook si tiene el permiso). Pinterest enlaza cada pin a la web, y "
+                                               "Facebook, YouTube y Threads lo llevan en las publicaciones.")[1])
+            return Respuesta("Pongo el enlace a su web en sus redes. Te aviso.")
         if re.search(r"\bportada (de la web )?automatica\b", t):
             self.accion_web({"que": "portada", "archivo": ""})
             return Respuesta("La portada de la web vuelve a ser automática: la foto con más «me gusta».")
@@ -1659,6 +1668,24 @@ class Nexus:
             self._en_hilo("momento", lambda: self.avisar("Asuka: " + self.lanzar_momento()))
             return Respuesta("Lanzo en Kaggle un vídeo de ella con su cara (3 planos de 5 s con Lynx, de la época y el "
                              "tiempo de hoy). Tarda hora y media; Athena lo monta y te lo manda para aprobar.")
+        if re.search(r"\bvideo ?clips?\b.*\b(dibuj\w*|ilustrad\w*|letra|karaoke|enter[oa])\b", t):
+            import nexus_videoclip_dibujado as vdib            # 01/01/2027: la canción entera con dibujos y karaoke
+            if re.search(r"\b(quita|para|deja|apaga|sin)\w*\b", t):
+                self.e["videoclip_dibujo_auto"] = False
+                self._guardar()
+                return Respuesta("Vale: sin videoclips dibujados semanales (dime «nexus, pon los videoclips dibujados»).")
+            if re.search(r"\b(pon|activa|vuelve)\w*\b.*\bvideo ?clips\b", t):
+                self.e["videoclip_dibujo_auto"] = True
+                self._guardar()
+                return Respuesta("Videoclips dibujados activados: uno cada martes con su mejor canción nueva.")
+            estado = (self.e.get("videoclip_dibujo") or {}).get("estado")
+            if estado in ("preparando", "lanzado", "montando"):
+                return Respuesta("Ya hay un videoclip dibujado en marcha; te aviso al terminar.")
+            m = re.search(r"\bde (?:la cancion )?[«\"]?(.+?)[»\"]?\s*$", re.sub(r"\s*\bde prueba\b|\bprueba\b", "", t))
+            titulo = m.group(1) if m and not re.search(r"\b(dibuj|letra|karaoke)", m.group(1)) else ""
+            vdib.en_hilo(self, titulo, avisar=True, prueba="prueba" in t)
+            return Respuesta("Preparo el videoclip dibujado" + (f" de «{titulo}»" if titulo else " de su mejor canción nueva")
+                             + ": sincronizo la letra, escribo las escenas y mando los dibujos a Kaggle. Te aviso.")
         if re.search(r"\bvideo ?clips?\b", t) and not re.search(r"\b(para|deja|quita)\w*\b", t):
             self.e["videoclip_auto"] = True
             self._en_hilo("videoclip", lambda: self.avisar("Asuka: " + self.lanzar_videoclip()))
@@ -2447,30 +2474,18 @@ class Nexus:
                     self.log(f"nexus: privados de {red}: {ex!r}"[:200])
         nuevos = [c for c in todos if c["id"] not in vistos and not c.get("respuestas")]
         b = self.e["id"].get("biblia", {})
+        import nexus_respuestas                          # 01/01/2027: respuestas con contexto, 3 versiones y jueza
         for c in nuevos:
             privado = c.get("tipo") == "privado"
-            r = self._ia("Contestas comentarios y mensajes como la creadora. Devuelve SOLO JSON.",
-                         f"Creadora: {self.e['id'].get('nombre')}. {b.get('resumen', '')} Tono: {b.get('tono', '')}. "
-                         f"Reglas: {b.get('reglas_conversacion', TRANSPARENCIA)} No respondas a insultos ni spam "
-                         "(responder=false). Si es sexual, romántico insistente, pide quedar, pide datos personales o "
-                         "parece de un menor de edad: responder=false. Nunca prometas nada, ni des datos, ni enlaces. "
-                         + (f"MENSAJE PRIVADO de {c['autor']} (conversación previa: {c.get('hilo') or 'ninguna'}): "
-                            f"«{c['texto'][:500]}». Contesta como en un chat: cercana, breve (máx. 25 palabras), sin "
-                            "invitar a seguir hablando en privado. " if privado else
-                            f"Publicación donde comenta: «{c.get('video', '')[:300]}». Comentario de {c['autor']}: "
-                            f"«{c['texto'][:500]}». ") +
-                         f"Hoy: {time.strftime('%A %d de %B')}, {self.temporada()['es'][:200]} "
-                         "CÓMO CONTESTA: como una persona real desde el móvil, no como una marca: responde a lo que dice "
-                         "esa persona en concreto (si nombra algo de la foto, habla de eso), en minúsculas a menudo, sin "
-                         "repetir siempre «gracias», sin signos de exclamación en cada frase, como mucho un emoji. "
-                         "Ejemplos del tono: «jajaja es que el abrigo no me lo quito ni para dormir», «el de triana, el "
-                         "de siempre 🫶», «uff ese juego me tiene enganchadísima». Nada de «¡Gracias por tu comentario!», "
-                         "«¡Qué bonito mensaje!» ni de preguntas para alargar la conversación. " +
-                         "clase: \"simple\" si es solo emojis, un piropo, un saludo o ánimo (sin preguntas ni "
-                         "peticiones); \"pregunta\" si pregunta algo; \"otro\" para todo lo demás. La respuesta, "
-                         "corta y natural (máximo 15 palabras para las simples). JSON: {\"responder\": true/false, "
-                         "\"clase\": \"simple|pregunta|otro\", \"respuesta\": \"…\"}", max_tokens=300)
-            c["propuesta"] = self._humano(r.get("respuesta", ""), "respuesta") if r.get("responder") else ""
+            c["red"] = c.get("red", "youtube")
+            try:
+                r = nexus_respuestas.proponer(self, c)
+            except Exception as ex:
+                self.log(f"nexus: respuesta a {c.get('autor')}: {ex!r}"[:200])
+                r = {"responder": False}
+            c["propuesta"] = r.get("respuesta", "") if r.get("responder") else ""
+            if r.get("candidatas"):
+                c["candidatas"] = r["candidatas"]
             c["red"] = c.get("red", "youtube")
             self._diario("comentario", f"{c['autor']} en {c['red'].capitalize()}{' (privado)' if privado else ''}: "
                                        f"{c['texto'][:300]}")
@@ -2572,10 +2587,28 @@ class Nexus:
         pausadas = set(self.e.get("redes_pausadas", ["x"]))
         return {k: v for k, v in out.items() if k not in pausadas}
 
+    def web_url(self) -> str:
+        """01/01/2027: la web de Asuka (GitHub Pages), para enlazarla desde todas sus redes."""
+        u = (self.e.get("web") or {}).get("usuario")
+        return f"https://{u}.github.io" if u else ""
+
     def _con_enlaces(self, red: str, texto: str, tipo: str = "foto") -> str:
         """El texto con el paso a sus otras redes: enlaces donde se pueden pulsar (YouTube y Facebook) y su usuario
         donde no (Instagram, antes de los hashtags). Sin duplicar si ya están."""
         L = self.enlaces()
+        web = self.web_url()
+        # 01/01/2027, Dani: «agrega a todas las redes acceso a la web»
+        if web and "github.io" not in texto:
+            if red in ("youtube", "facebook"):              # ahí el enlace se puede pulsar
+                texto = texto.rstrip() + f"\n\n🌐 Mi web (música gratis y videoclips): {web}"
+            elif red == "instagram":                        # no se puede pulsar: 1 de cada 3, al enlace del perfil
+                n = self.e.get("web_ig_n", 0) + 1
+                self.e["web_ig_n"] = n
+                if n % 3 == 0:
+                    linea = "🎧 Mis canciones gratis y mis videoclips, en mi web (enlace en el perfil)"
+                    m = re.search(r"(\s#\w[^\n]*)$", texto)
+                    texto = (texto[:m.start()].rstrip() + "\n\n" + linea + "\n" + m.group(1).strip()) if m else \
+                        (texto.rstrip() + "\n\n" + linea)
         icono = {"instagram": "📸 Instagram", "tiktok": "🎵 TikTok", "youtube": "▶️ YouTube", "facebook": "📘 Facebook",
                  "pinterest": "📌 Pinterest"}
         if red == "youtube" and "instagram.com" not in texto:
@@ -2603,8 +2636,9 @@ class Nexus:
         L, hecho = self.enlaces(), []
         try:
             from nexus_publicar import poner_web_pagina
-            if L.get("instagram") and not self.e.get("sin_permiso_web_fb"):
-                r = poner_web_pagina(L["instagram"])
+            destino = self.web_url() or L.get("instagram")   # 01/01/2027: la web de Asuka, si ya existe
+            if destino and not self.e.get("sin_permiso_web_fb"):
+                r = poner_web_pagina(destino)
                 hecho.append(f"web de Facebook: {r}")
                 if "pages_manage_metadata" in str(r):       # 21/12: sin ese permiso no lo vuelve a intentar cada semana
                     self.e["sin_permiso_web_fb"] = True
@@ -2614,7 +2648,8 @@ class Nexus:
                 self.e["sin_permiso_web_fb"] = True
         try:
             if self.youtube and self.youtube.conectado:
-                txt = "Mis redes:\n" + "\n".join(f"{k.capitalize()}: {v}" for k, v in L.items() if k != "youtube")
+                txt = ((f"🌐 Mi web (música gratis y videoclips): {self.web_url()}\n" if self.web_url() else "")
+                       + "Mis redes:\n" + "\n".join(f"{k.capitalize()}: {v}" for k, v in L.items() if k != "youtube"))
                 hecho.append("descripción de YouTube: " + ("puesta" if self.youtube.poner_enlaces(txt) else "ya estaba"))
         except Exception as ex:
             hecho.append(f"YouTube: {ex!r}"[:120])
@@ -2622,6 +2657,11 @@ class Nexus:
 
     def _publicar_de_verdad(self, c: dict) -> None:
         ruta = NX / c["archivo"]
+        try:                                                # 01/01/2027: cada pin de Pinterest lleva a su web
+            import nexus_buffer
+            nexus_buffer.ENLACE_PIN = self.web_url()
+        except Exception:
+            pass
         c["texto"] = self._con_enlaces(c["red"], c.get("texto", ""), c.get("tipo", "foto"))
         if c["red"] == "youtube":
             r = self.youtube.subir(ruta, c.get("titulo", "")[:100], c["texto"],
@@ -2662,7 +2702,13 @@ class Nexus:
             if not por_buffer("threads"):
                 return
             import nexus_buffer
-            r = nexus_buffer.publicar("threads", c.get("tipo", "foto"), ruta, c.get("texto", ""), c.get("titulo", ""),
+            texto = c.get("texto", "").replace("(enlace en el perfil)", "").rstrip()
+            web = self.web_url()
+            n = self.e.get("web_threads_n", 0) + 1           # 01/01/2027: en Threads el enlace sí se pulsa (1 de cada 2)
+            self.e["web_threads_n"] = n
+            if web and n % 2 == 0 and "github.io" not in texto:
+                texto = texto[:430].rstrip() + f"\n\n🌐 {web}"
+            r = nexus_buffer.publicar("threads", c.get("tipo", "foto"), ruta, texto, c.get("titulo", ""),
                                       [NX / x for x in c.get("extra", [])] if c.get("tipo") == "carrusel" else None)
             c["threads"] = r.get("id", "sí")
             self._guardar()
@@ -4638,6 +4684,11 @@ class Nexus:
                 self._canciones_rutina()
                 self._asmr_rutina()
                 self._videoclip_rutina()
+                try:
+                    import nexus_videoclip_dibujado                  # 01/01/2027: martes, la canción entera dibujada
+                    nexus_videoclip_dibujado.rutina(self)
+                except Exception as ex:
+                    self.log(f"nexus: videoclip dibujado: {ex!r}"[:200])
                 self._reel_rutina()
                 self._chatgpt_rutina()
                 self._momento_rutina()
@@ -5808,24 +5859,53 @@ class Nexus:
                           fi["musica"][0] if fi["musica"][0] in GENEROS else "")
             tema = "fiesta: " + fi["tema"]
         # 27/11/2026: variedad de verdad: el estilo que lleve más tiempo sin salir (los nuevos primero) y un tema nuevo
+        # 01/01/2027 (prompt de Dani): primero el MODO de la época, sin repetir el de la canción anterior; el estilo,
+        # dentro de ese modo
+        import nexus_letrista
         usados_g = [h.get("genero") for h in hist[-16:]]
+        modo = nexus_letrista.modo_de(genero) if genero else nexus_letrista.elegir_modo(hist)
+        if not genero:
+            del_modo = [x for x in nexus_letrista.MODOS[modo]["generos"] if x in GENEROS_NORMALES]
+            if del_modo:
+                genero = min(del_modo, key=lambda x: (usados_g.count(x),
+                                                      -max((i for i, y in enumerate(usados_g) if y == x), default=-1)))
         if not genero:
             nunca = [g for g in GENEROS_NORMALES if g not in usados_g]
             genero = random.choice(nunca) if nunca else min(GENEROS_NORMALES, key=lambda g: (
                 usados_g.count(g), -max((i for i, x in enumerate(usados_g) if x == g), default=-1)))
         usados_t = {h.get("tema") for h in hist[-len(TEMAS) + 1:]}
-        # 30/11/2026: la mitad de las canciones, «de personaje» (cantada por un personaje de anime o videojuego)
-        if not tema and random.random() < 0.5:        # (en fiesta, el tema ya viene puesto)
+        # 30/11/2026: canciones «de personaje» (cantada por un personaje de anime o videojuego). 01/01/2027: 3 de cada
+        # 10; otras 3-4, de la época de hoy en España (el motor de calendario del prompt de Dani)
+        azar = random.random()
+        if not tema and 0.3 <= azar < 0.65:
+            tema = "temporada de hoy"
+        if not tema and azar < 0.3:                   # (en fiesta, el tema ya viene puesto)
             usados_p = {h.get("tema") for h in hist[-len(PERSONAJES) + 1:]}
             tema = "personaje: " + random.choice([x for x in PERSONAJES if "personaje: " + x not in usados_p]
                                                  or PERSONAJES)
-        if tema.startswith("personaje:") and genero not in ("pop", "poptrap", "rock", "anime", "rap", "lofi", "metal"):
+        if tema.startswith("personaje:") and genero not in ("pop", "poptrap", "rock", "anime", "rap", "lofi", "metal",
+                                                            "synthpop_nocturno", "cantautor"):
             genero = random.choice(["pop", "poptrap"])
+        if genero not in nexus_letrista.MODOS.get(modo, {}).get("generos", []):
+            modo = nexus_letrista.modo_de(genero)
         tema = tema or random.choice([x for x in TEMAS if x not in usados_t] or TEMAS)
         g = GENEROS[genero]
         titulos = ", ".join(h.get("titulo", "") for h in self.e.get("canciones_hist", [])[-12:])
         if tema.startswith("personaje:"):
-            return self._cancion_personaje(genero, tema, titulos)
+            c = self._cancion_personaje(genero, tema, titulos)
+            if c:
+                c["modo"] = modo
+                c["letra"] = nexus_letrista.revisar(self, c["letra"], genero, "canción de personaje: " + tema)
+            return c
+        try:                                                # 01/01/2027: el letrista nuevo (prompt de Dani adaptado)
+            c = nexus_letrista.escribir(self, genero, tema, modo, fi, titulos)
+        except Exception as ex:
+            self.log(f"nexus: letrista: {ex!r}"[:200])
+            c = {}
+        if c:
+            for mal, bien in ((r"\b[Aa] la (pelir)?roja\b", "a Asuka"), (r"\b[Ll]a (pelir)?roja\b", "Asuka")):
+                c["letra"] = re.sub(mal, bien, c["letra"])
+            return c
         d = self._ia("Eres letrista de canciones en español de España. Devuelve SOLO JSON.",
                      f"Escribe una canción ORIGINAL para Asuka (sevillana, gamer, friki del anime, programadora y "
                      f"motera; habla de sí misma en femenino). Estilo musical: {genero} ({g['prompt']}); la letra con "
@@ -5895,7 +5975,8 @@ class Nexus:
             if c:
                 c["nombre"] = f"c{time.strftime('%m%d%H%M')}_{i}"
                 trabajos.append(c)
-                self.e.setdefault("canciones_hist", []).append({k: c[k] for k in ("titulo", "genero", "tema")})
+                self.e.setdefault("canciones_hist", []).append({k: c.get(k, "") for k in ("titulo", "genero", "tema",
+                                                                                         "modo")})
         if not trabajos:
             return "No me ha salido una letra decente (¿sin cupo de la IA?); lo intento luego."
         try:

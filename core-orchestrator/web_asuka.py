@@ -34,7 +34,9 @@ CATEGORIA = {"villancico_flamenco": "Navidad", "pop_navideno": "Navidad", "reyes
 NOMBRE_ESTILO = {"villancico_flamenco": "Villancico flamenco", "pop_navideno": "Pop navideño", "reyes": "Balada de Reyes",
                  "nochevieja": "Fiesta de Nochevieja", "sevillanas": "Sevillanas", "fandangos": "Fandangos",
                  "rumba": "Rumba", "marcha_procesional": "Marcha procesional", "verano": "Canción del verano",
-                 "copla": "Copla", "halloween": "Halloween", "romantica": "Balada romántica", "cumple": "Cumpleaños"}
+                 "copla": "Copla", "halloween": "Halloween", "romantica": "Balada romántica", "cumple": "Cumpleaños",
+                 "cantautor": "Cantautor", "rumba_indie": "Rumba indie", "synthpop_nocturno": "Synth-pop nocturno",
+                 "poptrap": "Pop trap", "lofi": "Lo-fi"}
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
          "noviembre", "diciembre"]
 NOMBRE_RED = {"instagram": "Instagram", "tiktok": "TikTok", "threads": "Threads", "youtube": "YouTube",
@@ -183,6 +185,35 @@ def construir(nx) -> dict:
         titulos.add(t.lower())
         elegidas.append(c)
     canciones, usados, total = [], set(), 0
+    # 01/01/2027: videoclips dibujados (la canción entera con karaoke): los 6 últimos van en la web, en 720p
+    try:
+        vids = json.loads((NX / "videoclips_dibujo" / "indice.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        vids = []
+    todos_vids = vids
+    vids = [v for v in vids if Path(v.get("web", "")).exists()][-6:]
+    videoclip_de = {str(v.get("titulo", "")).lower(): v for v in vids}
+    (SITIO / "videoclips").mkdir(exist_ok=True)
+    # apartado «Videoclips» de la web: los 6 últimos se ven en la propia web; los anteriores, con su enlace a YouTube
+    videoclips = []
+    for v in reversed(todos_vids):
+        vs = "vc-" + _slug(str(v.get("titulo", "videoclip")))
+        poster = SITIO / "videoclips" / f"{vs}.jpg"
+        fuente = v.get("web") if Path(v.get("web", "")).exists() else v.get("video", "")
+        if not poster.exists() and fuente and Path(fuente).exists():
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "25", "-i", fuente, "-frames:v", "1", "-vf",
+                            "scale=640:-2", "-q:v", "4", str(poster)], capture_output=True, timeout=120)
+        local = v in vids
+        if local:
+            dv = SITIO / "videoclips" / f"{vs}.mp4"
+            if not dv.exists() or dv.stat().st_size != Path(v["web"]).stat().st_size:
+                shutil.copy2(v["web"], dv)
+            total += dv.stat().st_size / 1e6
+        if not local and not v.get("youtube"):
+            continue
+        videoclips.append({"titulo": v.get("titulo", ""), "video": f"videoclips/{vs}.mp4" if local else "",
+                           "poster": f"videoclips/{vs}.jpg" if poster.exists() else "", "youtube": v.get("youtube", ""),
+                           "fecha_txt": _fecha_txt(v.get("fecha", ""))})
     (SITIO / "canciones").mkdir(exist_ok=True)
     (SITIO / "portadas").mkdir(exist_ok=True)
     for c in elegidas:
@@ -210,12 +241,19 @@ def construir(nx) -> dict:
         dur = _ffprobe_dur(mp3)
         g = c.get("genero", "")
         letra = re.sub(r"\n{3,}", "\n\n", (c.get("letra") or "").strip())
+        vc = videoclip_de.get(c["titulo"].lower())
+        vc_web = f"videoclips/vc-{_slug(vc['titulo'])}.mp4" if vc else ""
         canciones.append({
+            "videoclip": vc_web, "youtube": (vc or {}).get("youtube", ""),
             "id": slug, "titulo": c["titulo"], "mp3": f"canciones/{slug}.mp3", "descarga": f"Asuka - {c['titulo']}.mp3",
             "portada": f"portadas/{slug}.jpg" if portada.exists() else "icono-512.png",
             "estilo": NOMBRE_ESTILO.get(g, g.replace("_", " ").capitalize() or "Canción"),
-            "categoria": CATEGORIA.get(g, "Gaming y anime"), "letra": letra, "fecha": c.get("fecha", ""),
+            "categoria": CATEGORIA.get(g) or ("Su día a día" if str(c.get("tema", "")).startswith("temporada") else "Gaming y anime"), "letra": letra, "fecha": c.get("fecha", ""),
             "fecha_txt": _fecha_txt(c.get("fecha", "")), "duracion": f"{int(dur // 60)}:{int(dur % 60):02d}" if dur else ""})
+    con_video = {Path(x["video"]).name for x in videoclips if x.get("video")}
+    for f in (SITIO / "videoclips").glob("*.mp4"):       # los que ya no están entre los 6 últimos
+        if f.name not in con_video:
+            f.unlink()
     vivos = {Path(x["mp3"]).name for x in canciones}
     for f in (SITIO / "canciones").glob("*.mp3"):       # las que ya no están
         if f.name not in vivos:
@@ -232,9 +270,46 @@ def construir(nx) -> dict:
     for f in (SITIO / "fotos").glob("*.jpg"):
         if int(f.stem) > len(galeria):
             f.unlink()
-    if fotos:
+    # 01/01/2027: portada y fondo elegidos por Dani (~/jarvis/web_asuka_extra); si no están, la foto con más «me gusta»
+    extra = Path.home() / "jarvis/web_asuka_extra"
+    portada_dani = next((extra / n for n in ("portada.jpg", "portada.png", "portada.webp") if (extra / n).exists()), None)
+    fondo_dani = next((extra / n for n in ("fondo.jpg", "fondo.png", "fondo.webp") if (extra / n).exists()), None)
+    portada_ancha = False
+    if portada_dani:
+        from PIL import Image
+        with Image.open(portada_dani) as im:
+            portada_ancha = im.width / im.height > 1.2
+            w = min(1920, im.width)
+            h = round(w * im.height / im.width)
+        _foto(portada_dani, SITIO / "portada.jpg", w, h)
+        _foto(portada_dani, SITIO / "portada-og.jpg", 1200, 630)
+    elif fotos:
         _foto(fotos[0], SITIO / "portada.jpg", 800, 1000)
         _foto(fotos[0], SITIO / "portada-og.jpg", 1200, 630)
+    # 01/01/2027: carrusel de portada con las imágenes de Dani (~/jarvis/web_asuka_extra/carrusel, por orden de nombre)
+    carrusel = []
+    dc = extra / "carrusel"
+    (SITIO / "carrusel").mkdir(exist_ok=True)
+    fuentes_c = sorted(p for p in dc.glob("*") if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")) if dc.exists() else []
+    for i, f in enumerate(fuentes_c, 1):
+        d = SITIO / "carrusel" / f"{i:02d}.jpg"
+        if _foto(f, d, 1920, 1080):
+            carrusel.append(f"carrusel/{d.name}?v={int(f.stat().st_mtime)}")
+    for f in (SITIO / "carrusel").glob("*.jpg"):
+        if int(f.stem) > len(carrusel):
+            f.unlink()
+    if carrusel:
+        portada_ancha = True
+        _foto(fuentes_c[0], SITIO / "portada.jpg", 1920, 1080)
+        _foto(fuentes_c[0], SITIO / "portada-og.jpg", 1200, 630)
+    if fondo_dani:
+        from PIL import Image
+        with Image.open(fondo_dani) as im:
+            w = min(1600, im.width)
+            h = round(w * im.height / im.width)
+        _foto(fondo_dani, SITIO / "fondo.jpg", w, h)
+    else:
+        (SITIO / "fondo.jpg").unlink(missing_ok=True)
 
     # vídeos publicados con enlace
     videos, textos = [], set()
@@ -273,7 +348,10 @@ def construir(nx) -> dict:
         "bio": wcfg.get("bio") or ((ident.get("bios") or {}).get("youtube") or "").replace("✦ creadora digital IA", "").strip(),
         "comentarios": com,
         "correo": ident.get("correo", ""), "foto_principal": f"portada.jpg?v={int(time.time() // 86400)}",
-        "redes": redes, "canciones": canciones, "videos": videos, "fotos": galeria}
+        "portada_ancha": portada_ancha, "carrusel": carrusel,
+        "fondo": f"fondo.jpg?v={int(fondo_dani.stat().st_mtime)}" if fondo_dani else "",
+        "redes": redes, "canciones": canciones, "videos": videos, "fotos": galeria,
+        "videoclips": videoclips}
     nuevo = json.dumps(datos, ensure_ascii=False, indent=1)
     dj = SITIO / "datos.json"
     if not dj.exists() or dj.read_text(encoding="utf-8") != nuevo:

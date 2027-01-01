@@ -31,7 +31,23 @@ header.cabecera{position:sticky;top:0;z-index:20;backdrop-filter:blur(12px);-web
 nav.menu a{font-size:14px;font-weight:600;color:var(--gris);text-decoration:none;margin-left:18px}
 nav.menu a:hover{color:#fff}
 @media(max-width:720px){nav.menu{display:none}}
+/* fondo de pantalla elegido por Dani (oscurecido para que se lea todo) */
+body.con-fondo::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(11,7,18,.80),rgba(11,7,18,.90)),var(--fondo) center/cover no-repeat}
 /* portada */
+.heroe.ancha{grid-template-columns:1fr;gap:26px;text-align:center}
+.heroe.ancha .foto-heroe{aspect-ratio:16/9;max-width:none;width:100%}
+.heroe.ancha .foto-heroe img{object-position:50% 35%}
+/* carrusel de portada */
+.foto-heroe .diapo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 1.2s ease;transform:scale(1.02)}
+.foto-heroe .diapo.activa{opacity:1;animation:acercar 7s ease-out forwards}
+@keyframes acercar{from{transform:scale(1.02)}to{transform:scale(1.07)}}
+@media (prefers-reduced-motion:reduce){.foto-heroe .diapo{transition:none}.foto-heroe .diapo.activa{animation:none}}
+.puntos{position:absolute;left:0;right:0;bottom:14px;display:flex;justify-content:center;gap:8px;z-index:2}
+.puntos button{width:10px;height:10px;border-radius:50%;border:0;padding:0;background:rgba(255,255,255,.45);cursor:pointer}
+.puntos button[aria-current="true"]{background:var(--rojo);width:26px;border-radius:6px}
+.flecha{position:absolute;top:50%;transform:translateY(-50%);z-index:2;width:42px;height:42px;border-radius:50%;border:0;background:rgba(11,7,18,.55);color:#fff;font-size:22px;cursor:pointer;opacity:.8}
+.flecha:hover{opacity:1}.flecha.izq{left:12px}.flecha.der{right:12px}
+@media(max-width:820px){.flecha{display:none}}
 .heroe{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:44px;align-items:center;padding:56px 0 34px}
 @media(max-width:820px){.heroe{grid-template-columns:1fr;gap:26px;padding-top:28px;text-align:center}}
 .foto-heroe{position:relative;aspect-ratio:4/5;border-radius:22px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.55),0 0 0 1px var(--borde)}
@@ -85,6 +101,14 @@ dialog.letra .cerrar{float:right;background:none;border:0;color:var(--gris);font
 .mas{display:block;margin:18px auto 0}
 /* vídeos */
 .videos{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.letra video{display:block;width:100%;aspect-ratio:16/9;border-radius:12px;margin:14px 0 4px;background:#000}
+.vclips{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+.vclip{border-radius:16px;overflow:hidden;background:linear-gradient(145deg,rgba(75,31,115,.45),rgba(11,7,18,.6));border:1px solid var(--borde)}
+.vclip video,.vclip .yt{display:block;width:100%;aspect-ratio:16/9;background:#000;object-fit:cover}
+.vclip .yt{position:relative}.vclip .yt img{width:100%;height:100%;object-fit:cover;opacity:.8}
+.vclip .yt span{position:absolute;inset:0;display:grid;place-items:center;font-weight:700;color:#fff;text-shadow:0 2px 8px #000}
+.vclip div.pie{padding:12px 14px}.vclip h3{font-size:20px;margin:0 0 4px}.vclip small{color:var(--plata)}
+.vclip small a{color:var(--rojo)}
 .video{display:flex;flex-direction:column;justify-content:space-between;gap:10px;min-height:128px;padding:16px;border-radius:16px;text-decoration:none;background:linear-gradient(145deg,rgba(75,31,115,.45),rgba(11,7,18,.6));border:1px solid var(--borde);transition:transform .15s,border-color .15s}
 .video:hover{transform:translateY(-2px);border-color:rgba(224,49,63,.6)}
 .video p{font-size:14px;color:var(--plata);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
@@ -147,7 +171,7 @@ dialog.letra .coments{margin-top:14px}
 <body>
 <header class="cabecera"><div class="envoltura">
  <a class="marca" href="#inicio">ASUKA<b>✦</b></a>
- <nav class="menu"><a href="#musica">Música</a><a href="#dedicatorias" id="menu-dedic" hidden>Dedicatorias</a><a href="#videos">Vídeos</a><a href="#galeria">Galería</a><a href="#quien">Quién soy</a><a href="#contacto">Contacto</a></nav>
+ <nav class="menu"><a href="#musica">Música</a><a href="#dedicatorias" id="menu-dedic" hidden>Dedicatorias</a><a href="#videoclips" id="menu-vclips" hidden>Videoclips</a><a href="#videos">Vídeos</a><a href="#galeria">Galería</a><a href="#quien">Quién soy</a><a href="#contacto">Contacto</a></nav>
 </div></header>
 
 <main class="envoltura" id="inicio">
@@ -170,6 +194,10 @@ dialog.letra .coments{margin-top:14px}
   <button class="btn mas" id="mas" hidden>Ver más canciones</button>
  </section>
 
+ <section id="videoclips" hidden>
+  <div class="titulo-sec"><h2>Videoclips</h2><span class="nota">Canciones enteras, dibujadas y con la letra para cantarlas</span></div>
+  <div class="vclips" id="lista-vclips"></div>
+ </section>
  <section id="videos">
   <div class="titulo-sec"><h2>Últimos vídeos</h2><span class="nota">Se abren en cada red</span></div>
   <div class="videos" id="lista-videos"></div>
@@ -212,9 +240,10 @@ dialog.letra .coments{margin-top:14px}
  <p><a href="normas.html">Normas de uso</a> · <a href="privacidad.html">Privacidad</a></p>
 </div></footer>
 
-<dialog class="letra" id="dialogo-letra" aria-labelledby="letra-titulo">
+<dialog class="letra" id="dialogo-letra" aria-labelledby="letra-titulo" onclose="document.getElementById('letra-video').pause()">
  <button class="cerrar" aria-label="Cerrar" onclick="this.closest('dialog').close()">×</button>
- <h3 id="letra-titulo"></h3><div class="etiq" id="letra-etiq"></div><div class="texto" id="letra-texto"></div>
+ <h3 id="letra-titulo"></h3><div class="etiq" id="letra-etiq"></div>
+ <video id="letra-video" controls preload="none" playsinline hidden></video><div class="texto" id="letra-texto"></div>
  <div id="cancion-coments" hidden><h3 style="font-size:24px;margin-top:22px">Comentarios</h3><div class="coments" id="coments-cancion"></div><div id="form-cancion"></div></div>
 </dialog>
 
@@ -253,6 +282,39 @@ function pintarFiltros(){
   $("filtros").querySelectorAll("button").forEach(b => b.onclick = () => { filtro = b.dataset.k; mostradas = 12; pintarFiltros(); pintarCanciones(); });
 }
 function lista(){ return datos.canciones.filter(c => filtro === "Todas" || c.categoria === filtro); }
+function carrusel(fotos){
+  const caja = document.querySelector(".foto-heroe"), prin = $("foto-principal");
+  prin.style.visibility = "hidden";
+  const imgs = fotos.map((src, i) => { const im = new Image(); im.src = src; im.alt = "Asuka, imagen creada con IA";
+    im.className = "diapo" + (i ? "" : " activa"); im.loading = i < 2 ? "eager" : "lazy"; im.decoding = "async"; caja.appendChild(im); return im; });
+  const pts = document.createElement("div"); pts.className = "puntos";
+  pts.innerHTML = fotos.map((_, i) => `<button aria-label="Imagen ${i+1}" aria-current="${!i}"></button>`).join("");
+  caja.appendChild(pts);
+  caja.insertAdjacentHTML("beforeend", '<button class="flecha izq" aria-label="Anterior">‹</button><button class="flecha der" aria-label="Siguiente">›</button>');
+  let n = 0, t = null;
+  const ir = k => { imgs[n].classList.remove("activa"); pts.children[n].setAttribute("aria-current", "false");
+    n = (k + imgs.length) % imgs.length; void imgs[n].offsetWidth; imgs[n].classList.add("activa"); pts.children[n].setAttribute("aria-current", "true"); };
+  const arranca = () => { clearInterval(t); if (!matchMedia("(prefers-reduced-motion: reduce)").matches) t = setInterval(() => ir(n + 1), 5500); };
+  [...pts.children].forEach((b, i) => b.onclick = () => { ir(i); arranca(); });
+  caja.querySelector(".izq").onclick = () => { ir(n - 1); arranca(); };
+  caja.querySelector(".der").onclick = () => { ir(n + 1); arranca(); };
+  caja.addEventListener("mouseenter", () => clearInterval(t)); caja.addEventListener("mouseleave", arranca);
+  let x0 = null;
+  caja.addEventListener("touchstart", e => x0 = e.touches[0].clientX, {passive: true});
+  caja.addEventListener("touchend", e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0;
+    if (Math.abs(dx) > 40) { ir(n + (dx < 0 ? 1 : -1)); arranca(); } x0 = null; });
+  document.addEventListener("visibilitychange", () => document.hidden ? clearInterval(t) : arranca());
+  arranca();
+}
+function pintarVideoclips(v){
+  v = v || [];
+  $("videoclips").hidden = $("menu-vclips").hidden = !v.length;
+  $("lista-vclips").innerHTML = v.map(x => `<article class="vclip">${x.video
+      ? `<video controls preload="none" playsinline ${x.poster ? `poster="${esc(x.poster)}"` : ""} src="${esc(x.video)}"></video>`
+      : `<a class="yt" href="${esc(x.youtube)}" target="_blank" rel="noopener">${x.poster ? `<img src="${esc(x.poster)}" alt="" loading="lazy">` : ""}<span>▶ Verlo en YouTube</span></a>`}
+    <div class="pie"><h3>${esc(x.titulo)}</h3><small>${esc(x.fecha_txt)}${x.youtube && x.video ? ` · <a href="${esc(x.youtube)}" target="_blank" rel="noopener">YouTube</a>` : ""}</small></div></article>`).join("");
+  $("lista-vclips").querySelectorAll("video").forEach(el => el.addEventListener("play", () => audio.pause()));
+}
 function pintarCanciones(){
   const l = lista();
   if (!l.length) { $("canciones").innerHTML = '<p class="vacio">Pronto habrá canciones aquí.</p>'; $("mas").hidden = true; return; }
@@ -261,13 +323,14 @@ function pintarCanciones(){
     <div class="portada"><img src="${esc(c.portada)}" alt="" loading="lazy" width="84" height="84"><button class="tocar" aria-label="Escuchar ${esc(c.titulo)}">${actual && actual.id===c.id && !audio.paused ? PAUSA : PLAY}</button></div>
     <div><h3>${esc(c.titulo)}</h3><div class="etiq"><b>${esc(c.estilo)}</b> · ${esc(c.fecha_txt)}${c.duracion ? " · "+esc(c.duracion) : ""}</div>
      <div class="barra" aria-hidden="true"><i></i></div>
-     <div class="acciones"><a class="btn" href="${esc(c.mp3)}" download="${esc(c.descarga)}">${BAJAR} Descargar</a>${c.letra ? `<button class="btn ver-letra">${LETRA} Letra</button>` : ""}${COM.ok ? `<button class="btn ver-coms">💬 Comentar</button>` : ""}</div></div>
+     <div class="acciones"><a class="btn" href="${esc(c.mp3)}" download="${esc(c.descarga)}">${BAJAR} Descargar</a>${c.videoclip ? `<button class="btn ver-video">🎬 Videoclip</button>` : ""}${c.letra ? `<button class="btn ver-letra">${LETRA} Letra</button>` : ""}${COM.ok ? `<button class="btn ver-coms">💬 Comentar</button>` : ""}</div></div>
    </article>`).join("");
   $("mas").hidden = l.length <= mostradas;
   $("canciones").querySelectorAll(".cancion").forEach(el => {
     const c = datos.canciones.find(x => x.id === el.dataset.id);
     el.querySelector(".tocar").onclick = () => tocar(c);
     const vl = el.querySelector(".ver-letra"); if (vl) vl.onclick = () => verLetra(c);
+    const vv = el.querySelector(".ver-video"); if (vv) vv.onclick = () => verLetra(c, false, true);
     const vc = el.querySelector(".ver-coms"); if (vc) vc.onclick = () => verLetra(c, true);
     el.querySelector(".barra").onclick = ev => { if (actual && actual.id === c.id && audio.duration) { const r = ev.currentTarget.getBoundingClientRect(); audio.currentTime = (ev.clientX - r.left) / r.width * audio.duration; } };
   });
@@ -280,8 +343,12 @@ function tocar(c){
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = new MediaMetadata({title:c.titulo, artist:"Asuka Kamado Ackerman", album:c.categoria, artwork:[{src:c.portada, sizes:"512x512", type:"image/jpeg"}]});
   pintarCanciones();
 }
-function verLetra(c, aComentarios){
-  $("letra-titulo").textContent = c.titulo; $("letra-etiq").textContent = c.estilo + " · " + c.fecha_txt;
+function verLetra(c, aComentarios, conVideo){
+  $("letra-titulo").textContent = c.titulo;
+  $("letra-etiq").innerHTML = esc(c.estilo + " · " + c.fecha_txt) + (c.youtube ? ` · <a href="${esc(c.youtube)}" target="_blank" rel="noopener">verlo en YouTube</a>` : "");
+  const v = $("letra-video");
+  if (conVideo && c.videoclip) { audio.pause(); v.src = c.videoclip; v.poster = c.portada; v.hidden = false; v.play().catch(()=>{}); }
+  else { v.pause(); v.removeAttribute("src"); v.hidden = true; }
   $("cancion-coments").hidden = !COM.ok;
   if (COM.ok) { cargarComentarios(c.id, $("coments-cancion")); formulario($("form-cancion"), c.id, c.titulo); }
   const ES = {intro:"Intro", verse:"Verso", "pre-chorus":"Preestribillo", prechorus:"Preestribillo", chorus:"Estribillo",
@@ -373,6 +440,9 @@ fetch("datos.json?v=" + Date.now()).then(r => r.json()).then(d => {
   if (d.bio) $("bio").textContent = d.bio;
   if (d.correo) $("correo").href = "mailto:" + d.correo + "?subject=Hola%20Asuka";
   if (d.foto_principal) $("foto-principal").src = d.foto_principal;
+  if ((d.carrusel || []).length > 1) carrusel(d.carrusel);
+  if (d.portada_ancha) { document.querySelector(".heroe").classList.add("ancha"); $("foto-principal").width = 1920; $("foto-principal").height = 1080; }
+  if (d.fondo) { document.body.style.setProperty("--fondo", `url("${d.fondo}")`); document.body.classList.add("con-fondo"); }
   $("actualizado").textContent = d.actualizado || "—";
   $("nota-musica").textContent = `${d.canciones.length} canciones · escúchalas y descárgalas gratis`;
   if (d.comentarios && d.comentarios.url && d.comentarios.clave) {
@@ -380,7 +450,7 @@ fetch("datos.json?v=" + Date.now()).then(r => r.json()).then(d => {
     $("dedicatorias").hidden = false; $("menu-dedic").hidden = false;
     cargarComentarios(null, $("coments-pagina")); formulario($("form-pagina"), null, "");
   }
-  pintarRedes(d.redes); pintarFiltros(); pintarCanciones(); pintarVideos(d.videos); pintarFotos(d.fotos);
+  pintarRedes(d.redes); pintarFiltros(); pintarCanciones(); pintarVideos(d.videos); pintarVideoclips(d.videoclips); pintarFotos(d.fotos);
 }).catch(() => { $("canciones").innerHTML = '<p class="vacio">No se ha podido cargar la música. Prueba en un momento.</p>'; });
 $("anio").textContent = new Date().getFullYear();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});

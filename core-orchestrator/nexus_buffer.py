@@ -25,6 +25,7 @@ CLAVE = Path.home() / ".config/athena-buffer/clave"
 CACHE = Path.home() / ".cache/athena_buffer_canales.json"
 API = "https://api.buffer.com"
 SUBIDAS = "https://uploads.buffer.com/uploads"
+ENLACE_PIN = ""                                          # 01/01/2027: a dónde lleva cada pin (la web de Asuka)
 SERVICIOS = ("tiktok", "pinterest", "threads")          # lo que Athena manda por Buffer (el resto va directo)
 
 
@@ -168,6 +169,8 @@ def publicar(servicio: str, tipo: str, ruta: Path, texto: str, titulo: str = "",
         p = {"title": (titulo or texto.split("\n")[0])[:100]}
         if _tablero_pinterest():
             p["boardServiceId"] = _tablero_pinterest()
+        if ENLACE_PIN:
+            p["url"] = ENLACE_PIN
         meta = {"pinterest": p}
         texto = texto[:500]
     elif servicio == "threads":
